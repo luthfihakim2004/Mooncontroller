@@ -114,10 +114,7 @@ class CapabilityProbe(
             writeCommand(GaiaConstants.FEATURE_BASIC, GaiaConstants.CMD_GET_VARIANT, ByteArray(0))
             // 幂等兜底：确保探测终态（若上一轮还没结束，3.5s 后强制收口）
             handler.postDelayed({
-                if (!probeDone) {
-                    probeDone = true
-                    try { AncBridge.sendAncStatus(status()) } catch (_: Exception) { }
-                }
+                if (!probeDone) probeDone = true
             }, PROBE_TIMEOUT_MS)
             return
         }
@@ -172,7 +169,6 @@ class CapabilityProbe(
                         Log.w(TAG, "probe finalized by timeout, basicAlive=" + basicAlive +
                                 " features=" + features.sorted().joinToString(",") +
                                 " -> ancPath=" + ancPath + " (no-ANC conclusion)")
-                        try { AncBridge.sendAncStatus(status()) } catch (_: Exception) { }
                     }
                 }, PROBE_TIMEOUT_MS)
             }
@@ -192,7 +188,6 @@ class CapabilityProbe(
             ancPath = GaiaCommands.ancPathFrom(feats)
         }
         probeDone = true
-        try { AncBridge.sendAncStatus(status()) } catch (_: Exception) { }
         Log.d(TAG, "capabilities: ${feats.sorted().joinToString(",")} truncated=$truncated -> ancPath=$ancPath")
     }
 
@@ -220,7 +215,6 @@ class CapabilityProbe(
             onFeatureResponseSeen(feature)  // alpha2.41.4: 响应驱动标记
             acProbeActive = false
             probeDone = true
-            try { AncBridge.sendAncStatus(status()) } catch (_: Exception) { }
         }
         return probeOk
     }

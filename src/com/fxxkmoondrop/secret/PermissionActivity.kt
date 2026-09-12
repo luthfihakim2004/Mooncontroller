@@ -22,8 +22,10 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * alpha2.1: 权限检测 —— 官方 M3 二级页（TopBar + tonal 状态头 + 官方分组卡列表）。
- * 检查蓝牙/通知/悬浮窗/电池白名单/Root/FastPairHook/GAIA 直连，缺失项可点击跳转修复。
+ * 权限检测 —— 官方 M3 二级页（TopBar + tonal 状态头 + 官方分组卡列表）。
+ *
+ * 检查蓝牙 / 通知 / 电池白名单 / 后台监听服务 / Root 环境 / GAIA 直连，
+ * 缺失项可点击直接跳转修复。本分支不再检查 LSPosed 模块与悬浮窗权限（相关形态已移除）。
  */
 class PermissionActivity : Activity() {
 
@@ -233,7 +235,7 @@ class PermissionActivity : Activity() {
         return row
     }
 
-    /** 缺失项跳转修复（与 alpha1.34 行为一致） */
+    /** 缺失项跳转修复 */
     private fun fixPermission(it: PermissionChecker.Item) {
         try {
             when (it.action) {
@@ -244,11 +246,16 @@ class PermissionActivity : Activity() {
                         requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
                     }
                 }
-                PermissionChecker.ACTION_OVERLAY -> startActivity(
-                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                PermissionChecker.ACTION_BATTERY -> {
+                    // 直接弹系统的「是否允许后台运行」对话框；若系统不支持则回退到电池优化列表
+                    val pm = getSystemService(android.os.PowerManager::class.java)
+                    if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                                 Uri.parse("package:$packageName")))
-                PermissionChecker.ACTION_BATTERY -> startActivity(
-                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } else {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                }
                 else -> toast(it.detail)
             }
         } catch (e: Exception) {

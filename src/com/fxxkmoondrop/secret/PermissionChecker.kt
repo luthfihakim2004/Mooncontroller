@@ -1,21 +1,29 @@
 package com.fxxkmoondrop.secret
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 
-/** 自动检查模块 App 各项必要权限，缺失时告知用户并可跳转授权
- *  alpha1.34: 新增 Root / FastPairHook(LSPosed) 环境项；GAIA 直连项改为动态真实状态 */
+/**
+ * App 运行所需权限与环境自检清单。
+ *
+ * 本分支已移除 LSPosed / Root 依赖，因此清单只覆盖「未 root 安卓直接可用」所需的项：
+ *   1. 蓝牙权限（Android 12+ 运行时）
+ *   2. 通知权限（Android 13+ 运行时）—— 常驻通知控制中心必需
+ *   3. 电池优化白名单 —— 后台保活必需（建议项，可在系统设置里豁免）
+ *   4. 后台监听服务 —— 运行健康检查（服务是否在跑 / 用户是否关掉了自动监听）
+ *   5. Root / 特权环境 —— 纯展示（本分支不再依赖 Root，仅用于说明当前环境）
+ *   6. GAIA 直连 —— 依赖蓝牙开关的内置 BLE 自扫链路
+ */
 class PermissionChecker {
     companion object {
         // 跳转动作类型
         const val ACTION_NONE = 0      // 仅提示
         const val ACTION_RUNTIME = 1   // 运行时权限（requestPermissions）
-        const val ACTION_OVERLAY = 2   // 悬浮窗设置页
-        const val ACTION_BATTERY = 3   // 电池优化设置页
+        const val ACTION_BATTERY = 2   // 电池优化白名单
 
         /** 返回全部检查项 */
         @JvmStatic
@@ -30,30 +38,21 @@ class PermissionChecker {
                     PackageManager.PERMISSION_GRANTED)
             list.add(Item(Lang.t(ctx, "蓝牙权限", "Bluetooth permission"),
                     btOk,
-                    if (btOk) Lang.t(ctx, "已授予", "Granted") else Lang.t(ctx, "未授予，无法扫描 / 连接耳机", "Not granted, cannot scan / connect earbuds"),
+                    if (btOk) Lang.t(ctx, "已授予", "Granted")
+                    else Lang.t(ctx, "未授予，无法扫描 / 连接耳机", "Not granted, cannot scan / connect earbuds"),
                     ACTION_RUNTIME, 1))
 
-            // 2. 通知权限（Android 13+ 运行时）
+            // 2. 通知权限（Android 13+ 运行时）—— 常驻通知控制中心依赖它
             val notifOk = Build.VERSION.SDK_INT < 33 ||
                     ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
                     PackageManager.PERMISSION_GRANTED
             list.add(Item(Lang.t(ctx, "通知权限", "Notification permission"),
                     notifOk,
-                    if (notifOk) Lang.t(ctx, "已授予", "Granted") else Lang.t(ctx, "未授予，耳机弹窗通知将无法显示", "Not granted, earbuds popup notifications won\'t show"),
+                    if (notifOk) Lang.t(ctx, "已授予", "Granted")
+                    else Lang.t(ctx, "未授予，常驻通知控制中心将无法显示", "Not granted, the persistent control notification won't show"),
                     ACTION_RUNTIME, 2))
 
-            // 3. 悬浮窗权限（特殊权限）
-            val overlayOk = try {
-                Settings.canDrawOverlays(ctx)
-            } catch (_: Exception) {
-                false
-            }
-            list.add(Item(Lang.t(ctx, "悬浮窗权限", "Overlay permission"),
-                    overlayOk,
-                    if (overlayOk) Lang.t(ctx, "已授予", "Granted") else Lang.t(ctx, "未授予，连接弹窗悬浮卡片将无法显示", "Not granted, connect popup cards won\'t show"),
-                    ACTION_OVERLAY, 0))
-
-            // 4. 电池优化白名单（建议项）
+            // 3. 电池优化白名单（保活的关键，建议开启）
             val battOk = try {
                 val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
                 pm != null && pm.isIgnoringBatteryOptimizations(ctx.packageName)
@@ -62,36 +61,44 @@ class PermissionChecker {
             }
             list.add(Item(Lang.t(ctx, "电池优化白名单", "Battery optimization whitelist"),
                     battOk,
-                    if (battOk) Lang.t(ctx, "已加入", "Exempted") else Lang.t(ctx, "未加入，后台监听可能被系统杀掉", "Not exempted, background monitoring may be killed"),
+                    if (battOk) Lang.t(ctx, "已加入，后台监听可长期存活", "Exempted, background monitoring can survive")
+                    else Lang.t(ctx, "未加入，系统可能在息屏后杀掉后台监听", "Not exempted, the system may kill background monitoring"),
                     ACTION_BATTERY, 0))
 
-            // 5. Root / 特权环境（alpha1.34：显示项，非缺失项）
+            // 4. 后台监听服务（运行健康检查）
+            val autoOn = try {
+                ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE).getBoolean("enable", true)
+            } catch (_: Exception) {
+                true
+            }
+            val running = HeadsetDetectService.RUNNING
+            val svcOk = autoOn && running
+            val svcDetail = when {
+                !autoOn -> Lang.t(ctx, "已在设置 / 通知里关闭，不会自动监听", "Turned off in settings / notification")
+                running -> Lang.t(ctx, "运行中；连接耳机后将自动读取电量与降噪模式", "Running; battery & ANC will be read on connect")
+                else -> Lang.t(ctx, "未在运行，可能刚被系统回收（30 秒内会自动重试）", "Not running, likely just reclaimed (retries within 30s)")
+            }
+            list.add(Item(Lang.t(ctx, "后台监听服务", "Background service"), svcOk, svcDetail,
+                    ACTION_NONE, 0))
+
+            // 5. Root / 特权环境（纯展示；本分支不再依赖 Root）
             val rooted = EnvProbe.isRooted()
             list.add(Item(Lang.t(ctx, "Root / 特权环境", "Root / privileged env"), true,
-                    if (rooted) Lang.t(ctx, "已检测到 Root（配合 FastPairHook 使用）", "Root detected (use with FastPairHook)")
-                    else Lang.t(ctx, "未检测到（纯净环境：内置自扫可用）", "Not detected (clean env: built-in scan works)"),
+                    if (rooted) Lang.t(ctx, "已检测到 Root（非必需，全部功能无需 Root）", "Root detected (optional, all features work without it)")
+                    else Lang.t(ctx, "未检测到（正常，本应用无需 Root 即可使用）", "Not detected (normal, this app needs no Root)"),
                     ACTION_NONE, 0))
 
-            // 6. FastPairHook 模块（LSPosed）（alpha1.34：缺失时提示手动排查）
-            val hookActive = EnvProbe.isFastPairHookActive(ctx)
-            list.add(Item(Lang.t(ctx, "FastPairHook 模块（LSPosed）", "FastPairHook module (LSPosed)"),
-                    hookActive,
-                    if (hookActive) Lang.t(ctx, "已激活（GMS 扫描桥接正常）", "Active (GMS scan bridging OK)")
-                    else Lang.t(ctx, "未激活；纯净环境将自动使用内置自扫", "Not active; clean env will use built-in scan"),
-                    ACTION_NONE, 0))
-
-            // 7. GAIA 直连链路（alpha1.34：动态真实状态，不再恒 true）
-            val gaiaOk: Boolean
-            val gaiaDetail: String
-            if (hookActive) {
-                gaiaOk = true
-                gaiaDetail = Lang.t(ctx, "FastPairHook 桥接：LE 地址发现 → GAIA 直连", "FastPairHook bridge: LE discover → GAIA direct")
-            } else if (!rooted) {
-                gaiaOk = true
-                gaiaDetail = Lang.t(ctx, "备用模式：应用内置 BLE 自扫（无需 Root）", "Fallback: built-in BLE scan (no Root needed)")
-            } else {
-                gaiaOk = false
-                gaiaDetail = Lang.t(ctx, "检测到 Root 但模块未激活；请启用 FastPairHook 或使用纯净环境", "Root detected but module not active; enable FastPairHook or use clean env")
+            // 6. GAIA 直连链路（内置 BLE 自扫 + GATT 直连，不依赖任何模块）
+            val adapter = try {
+                BluetoothAdapter.getDefaultAdapter()
+            } catch (_: Exception) {
+                null
+            }
+            val gaiaOk = adapter != null && adapter.isEnabled
+            val gaiaDetail = when {
+                adapter == null -> Lang.t(ctx, "本机无蓝牙适配器", "No Bluetooth adapter on this device")
+                !adapter.isEnabled -> Lang.t(ctx, "蓝牙未开启，请打开蓝牙后重新检查", "Bluetooth is off, turn it on and re-check")
+                else -> Lang.t(ctx, "内置 BLE 自扫可用：自动发现 LE 地址并直连 GAIA", "Built-in BLE self-scan ready: auto-discover LE address and connect GAIA")
             }
             list.add(Item(Lang.t(ctx, "GAIA 直连", "GAIA direct link"), gaiaOk, gaiaDetail, ACTION_NONE, 0))
 

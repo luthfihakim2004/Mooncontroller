@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FxxkMoondrop M3 构建链文本 manifest（由二进制 AXML 完整转写，组件/权限/元数据不增不减） -->
-<!-- 版本号参数化：alpha2.12 / 228，由 build_m3.py 替换 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.fxxkmoondrop.secret"
-    android:versionCode="254"
-    android:versionName="alpha2.27">
-
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+<!-- 独立 App 构建链 manifest。
+     本分支已完全移除 LSPosed / Xposed 模块形态，只保留「未 root 安卓可直接运行」的能力：
+       · 应用内置 BLE 自扫 + GAIA 直连（读电量 / 控降噪 / 空间音频 / 增益 / 指示灯）
+       · 常驻通知控制中心（连接耳机时挂出，可自定义显示项）
+       · 非 root 保活与开机自启（前台服务 + 精确闹钟 + BOOT_COMPLETED）
+     版本号 / minSdk / targetSdk 的唯一权威来源是 app/build.gradle.kts。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
@@ -16,20 +15,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 保活：直接申请加入电池优化白名单（无 root 场景下的 Doze 豁免） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 
     <application
-        android:label="Fxxkmoondrop"
+        android:label="Mooncontroller"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.FxxkMoondrop"
         android:allowBackup="false">
-
-        <activity android:name=".SettingsActivity" android:exported="false" />
-        <activity android:name=".PermissionActivity" android:exported="false" />
-        <activity android:name=".AboutActivity" android:exported="false" />
-
 
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -38,26 +33,30 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".PopupActivity" android:exported="false" />
+        <activity android:name=".PermissionActivity" android:exported="false" />
 
-        <!-- alpha2.26.5: 跨进程配置读取（GMS FastPair 弹窗进程查模块设置） -->
-        <provider
-            android:name=".PrefsProvider"
-            android:authorities="com.fxxkmoondrop.secret.prefs"
-            android:exported="true" />
+        <!-- 自定义通知显示设置（类别开关 + 排序） -->
+        <activity android:name=".NotifSettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
 
         <service
             android:name=".HeadsetDetectService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- 开机自启：BOOT_COMPLETED / 覆盖安装后自启 -->
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="com.fxxkmoondrop.secret.BT_EVENT" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
+        <!-- 保活：精确闹钟到点自检并续期（非 root） -->
         <receiver android:name=".AliveReceiver" android:exported="false" />
+
+        <!-- 常驻通知的降噪模式快捷按钮；由 NotifCenter 用显式组件 Intent 唤起，故无需 exported -->
+        <receiver android:name=".NotifActionReceiver" android:exported="false" />
     </application>
 </manifest>

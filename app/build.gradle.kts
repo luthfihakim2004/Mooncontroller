@@ -54,7 +54,6 @@ android {
 
     packaging {
         resources {
-            merges += "META-INF/xposed/*"
             excludes += setOf(
                 "META-INF/DEPENDENCIES",
                 "META-INF/LICENSE*",
@@ -110,46 +109,6 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.22")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
-    // Xposed API：仅编译期（运行时由 LSPosed 提供）
-    compileOnly("io.github.libxposed:api:102.0.0")
-
     // 单元测试（纯 JVM，验证 GaiaCommands 帧构造）
     testImplementation("junit:junit:4.13.2")
-}
-
-// —— LSPosed 推荐作用域 EDF 注入（构建后处理：注入 scope.list/ascope.list + 重签）——
-// AGP 8.x 签名内嵌 packageRelease，无 signRelease 任务；zip 追加会破坏 v2/v3，故 assemble 后重签。
-val postEdf by tasks.registering(Exec::class) {
-    group = "build"
-    description = "注入 META-INF/xposed/* + 重签（LSPosed 推荐作用域 EDF）"
-    val apk = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
-    val edfDir = file("src/main/META-INF/xposed")
-    val ksPass = providers.environmentVariable("FXXK_KEYPASS")
-        .orElse(providers.gradleProperty("fxxkKeypass")).getOrElse("")
-    doFirst {
-        // 动态解析 apksigner：优先 ANDROID_HOME / ANDROID_SDK_ROOT，其次 local.properties 的 sdk.dir，最后 fallback
-        val androidSdk = System.getenv("ANDROID_HOME")
-            ?: System.getenv("ANDROID_SDK_ROOT")
-            ?: run {
-                val lp = rootProject.file("local.properties")
-                if (lp.exists()) lp.readLines()
-                    .map { it.trim() }
-                    .firstOrNull { it.startsWith("sdk.dir=") }
-                    ?.substringAfter("sdk.dir=") else null
-            }
-        val buildTools = (androidSdk ?: "/workspace/sdk") + "/build-tools/34.0.0"
-        val apksigner = file(buildTools + "/apksigner")
-        if (!apksigner.exists()) throw GradleException("apksigner not found: ${apksigner.absolutePath}（请确认 SDK build-tools 34.0.0 已安装且 ANDROID_HOME 正确）")
-        commandLine(
-            "python3", "$rootDir/tools/post_edf.py",
-            apk.get().asFile.absolutePath,
-            "$edfDir/scope.list", "$edfDir/ascope.list",
-            "$rootDir/app2.keystore", ksPass,
-            apksigner.absolutePath
-        )
-    }
-}
-tasks.configureEach {
-    if (name == "assembleRelease") {
-    }
 }

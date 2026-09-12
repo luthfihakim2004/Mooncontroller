@@ -11,7 +11,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -36,9 +35,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import android.os.SystemClock
 import java.io.BufferedReader
-import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
 import java.io.InputStreamReader
 
 class OverviewFragment : Fragment() {
@@ -565,17 +561,8 @@ class OverviewFragment : Fragment() {
             }
         } catch (_: Exception) { }
 
-        // alpha1.20: 绑定广播上下文 + 响应 GMS 弹窗模式请求（高亮同步通道）
+        // 绑定广播上下文（ANC 模式变化时刷新常驻通知需要 Context）
         AncBridge.bind(requireContext())
-        try {
-            val rf = IntentFilter(AncBridge.ACTION_FP_MODE_REQUEST)
-            if (Build.VERSION.SDK_INT >= 33) {
-                requireContext().registerReceiver(modeRequestReceiver, rf, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("DEPRECATION")
-                requireContext().registerReceiver(modeRequestReceiver, rf)
-            }
-        } catch (_: Exception) { }
 
         refreshAnc()
         // alpha2.31: 刷新设备控制高亮
@@ -941,11 +928,9 @@ class OverviewFragment : Fragment() {
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
                     }
                 }
-                PermissionChecker.ACTION_OVERLAY ->
-                    requireActivity().startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + requireContext().packageName)))
                 PermissionChecker.ACTION_BATTERY ->
-                    requireActivity().startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    requireActivity().startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + requireContext().packageName)))
                 else -> toast(it.detail)
             }
         } catch (e: Exception) {
@@ -1074,191 +1059,6 @@ class OverviewFragment : Fragment() {
         autoRefreshHandler.removeCallbacks(autoRefreshRunnable)
     }
 
-    private fun iconCustomExists(): Boolean {
-        // alpha2.28: still sync but fast (test -f is ~50ms on su)
-        val r = runRoot("test -f " + GMS_ICON_PATH + " && echo CUSTOM")
-        return r != null && r.contains("CUSTOM")
-    }
-
-    /** alpha2.28: async version for UI callers */
-    private fun iconCustomExistsAsync(callback: (Boolean) -> Unit) {
-        Thread {
-            val r = runRoot("test -f " + GMS_ICON_PATH + " && echo CUSTOM")
-            val exists = r != null && r.contains("CUSTOM")
-            requireActivity().runOnUiThread { callback(exists) }
-        }.start()
-    }
-
-    // ── alpha1.14fix5: 弹窗图标选择 → Material experience 卡片（与权限弹窗同风格）──
-    private fun showIconDialog(custom: Boolean) {
-        val dlg = Dialog(requireContext())
-        val win = dlg.window
-        if (win != null) {
-            win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0x00000000))
-            win.setDimAmount(0.5f)
-        }
-        val accent = primaryColor
-        val onSurf = onSurfaceColor
-        val onVariant = onVariantColor
-        val cardColor = cardSurfaceColor
-        val density = resources.displayMetrics.density
-
-        val card = MaterialCardView(requireContext())
-        card.setRadius(28 * density)
-        card.setCardBackgroundColor(cardColor)
-        card.setStrokeColor((accent and 0x00FFFFFF) or 0x33000000)
-        card.setStrokeWidth((1.5f * density).toInt())
-        card.setCardElevation(16 * density)
-        val cardBody = LinearLayout(requireContext())
-        cardBody.orientation = LinearLayout.VERTICAL
-        cardBody.setPadding(dp(24), dp(22), dp(24), dp(24))
-        card.addView(cardBody, android.widget.FrameLayout.LayoutParams(-1, -2))
-
-        val head = TextView(requireContext())
-        head.text = Lang.t("弹窗图标（当前：", "Popup icon (current: ") + (if (custom) Lang.t("已自定义", "Custom") else Lang.t("默认", "Default")) + ")"
-        head.textSize = 22f
-        head.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        head.setTextColor(accent)
-        head.gravity = Gravity.CENTER_HORIZONTAL
-        cardBody.addView(head, lp(false))
-        cardBody.addView(spacer(dp(10)))
-
-        val items = if (custom) arrayOf(Lang.t("📷  从相册选择", "📷  Choose from gallery"), Lang.t("🧹  恢复默认图标", "🧹  Restore default icon")) else arrayOf(Lang.t("📷  从相册选择", "📷  Choose from gallery"))
-        val subs = if (custom) arrayOf(Lang.t("选择一张图片，替换 Google 弹窗显示的耳机图标", "Choose an image to replace the earbud icon in the Google popup"), Lang.t("删除自定义图标，恢复软件自带默认图", "Remove the custom icon and restore the default"))
-        else arrayOf(Lang.t("选择一张图片，替换 Google 弹窗显示的耳机图标", "Choose an image to replace the earbud icon in the Google popup"))
-        for (i in items.indices) {
-            val which = i
-            val row = LinearLayout(requireContext())
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(12), dp(12), dp(12), dp(12))
-            val rowBg = GradientDrawable()
-            rowBg.setColor(if (isDark()) 0x14FFFFFF else 0x0A000000)
-            rowBg.cornerRadius = dp(14).toFloat()
-            val rd = RippleDrawable(
-                    ColorStateList.valueOf(if (isDark()) 0x33FFFFFF else 0x22000000), rowBg, null)
-            row.background = rd
-            val col = LinearLayout(requireContext())
-            col.orientation = LinearLayout.VERTICAL
-            val t1 = TextView(requireContext())
-            t1.text = items[i]
-            t1.textSize = 15f
-            t1.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            t1.setTextColor(onSurf)
-            col.addView(t1, LinearLayout.LayoutParams(-2, -2))
-            val t2 = TextView(requireContext())
-            t2.text = subs[i]
-            t2.textSize = 12f
-            t2.setTextColor(onVariant)
-            t2.alpha = 0.7f
-            col.addView(t2, LinearLayout.LayoutParams(-2, -2))
-            row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(M3Ui.chevron(requireActivity(), accent), LinearLayout.LayoutParams(-2, -2))
-            row.setOnClickListener {
-                dlg.dismiss()
-                if (which == 0) {
-                    val pick = Intent(Intent.ACTION_GET_CONTENT)
-                    pick.type = "image/*"
-                    pick.addCategory(Intent.CATEGORY_OPENABLE)
-                    try {
-                        requireActivity().startActivityForResult(
-                                Intent.createChooser(pick, Lang.t("选择耳机图标", "Choose earbud icon")), REQ_PICK_ICON)
-                    } catch (t: Throwable) {
-                        toast(Lang.t("无法打开选择器: ", "Cannot open picker: ") + t.message)
-                    }
-                } else {
-                    resetCustomIcon()
-                }
-            }
-            cardBody.addView(row, lp(false))
-            cardBody.addView(spacer(dp(8)))
-        }
-
-        val btnRow = LinearLayout(requireContext())
-        btnRow.gravity = Gravity.END
-        btnRow.addView(makeMaterialTextButton(Lang.t("取消", "Cancel"), accent) { dlg.dismiss() })
-        cardBody.addView(btnRow, lp(false))
-
-        dlg.setContentView(card)
-        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.85).toInt(), -2)
-        dlg.show()
-    }
-
-    private fun resetCustomIcon() {
-        Thread {
-            val r = runRoot("rm -f " + GMS_ICON_PATH + " && echo OK")
-            val ok = r != null && r.contains("OK")
-            requireActivity().runOnUiThread { toast(if (ok) Lang.t("已恢复默认图标（下次连接生效）", "Default icon restored (takes effect next connect)") else Lang.t("恢复失败，请检查 Root", "Restore failed, check Root")) }
-        }.start()
-    }
-
-    private fun saveIconFromUri(uri: Uri) {
-        Thread {
-            try {
-                val input = requireContext().contentResolver.openInputStream(uri)
-                if (input == null) {
-                    requireActivity().runOnUiThread { toast(Lang.t("无法读取所选图片", "Cannot read the selected image")) }
-                    return@Thread
-                }
-                val bmp = BitmapFactory.decodeStream(input)
-                try { input.close() } catch (_: Exception) { }
-                if (bmp == null) {
-                    requireActivity().runOnUiThread { toast(Lang.t("图片解码失败", "Image decode failed")) }
-                    return@Thread
-                }
-                val w = bmp.width
-                val h = bmp.height
-                val longSide = Math.max(w, h)
-                var target = if (longSide > 512) 512 else longSide
-                var scaled = bmp
-                val out = File(requireContext().cacheDir, "moondrop_custom_icon.png")
-                for (i in 0 until 4) {
-                    if (target < 128) break
-                    val sc = target / Math.max(longSide, 1).toFloat()
-                    if (sc < 1f) {
-                        val s2 = Bitmap.createScaledBitmap(bmp,
-                                Math.max(1, (w * sc).toInt()), Math.max(1, (h * sc).toInt()), true)
-                        if (s2 !== scaled && scaled !== bmp) scaled.recycle()
-                        scaled = s2
-                    }
-                    val fos = FileOutputStream(out)
-                    scaled.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                    fos.close()
-                    if (out.length() <= 1024 * 1024) break
-                    target = (target * 0.75f).toInt()
-                }
-                val size = out.length()
-                if (size > 1024 * 1024) {
-                    requireActivity().runOnUiThread { toast(Lang.t("图片仍超 1MB，请换小图", "Image still over 1MB, please pick a smaller one")) }
-                    return@Thread
-                }
-                val uid = runRoot("stat -c %u:%g /data/user/0/com.google.android.gms")?.trim()
-                if (uid == null || !uid.contains(":")) {
-                    requireActivity().runOnUiThread { toast(Lang.t("读取 GMS 属主失败", "Failed to read GMS owner")) }
-                    return@Thread
-                }
-                val cmd = "cp '" + out.absolutePath + "' " + GMS_ICON_PATH +
-                        " && chown " + uid + " " + GMS_ICON_PATH +
-                        " && chmod 644 " + GMS_ICON_PATH + " && echo OK"
-                val r = runRoot(cmd)
-                val ok = r != null && r.contains("OK")
-                requireActivity().runOnUiThread { toast(if (ok) Lang.t("弹窗图标已更新（下次连接生效）", "Popup icon updated (takes effect next connect)") else Lang.t("写入图标失败，请检查 Root", "Write icon failed, check Root")) }
-                if (scaled !== bmp) scaled.recycle()
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-            } catch (t: Throwable) {
-                requireActivity().runOnUiThread { toast(Lang.t("图标处理失败: ", "Icon process failed: ") + t.message) }
-            }
-        }.start()
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQ_PICK_ICON && resultCode == android.app.Activity.RESULT_OK &&
-                data != null && data.data != null) {
-            saveIconFromUri(data.data!!)
-        }
-    }
-
     // ── Root 强力保活 ──
     private fun showRootWarnDialog(sw: PillSwitch) {
         val (d, box) = M3Ui.materialDialog(requireContext(), primaryColor, cardSurfaceColor)
@@ -1337,7 +1137,6 @@ class OverviewFragment : Fragment() {
         DeviceControlBridge.setStateListener(null)
         try { requireContext().unregisterReceiver(ancModeReceiver) } catch (_: Exception) { }
         try { requireContext().unregisterReceiver(stateReceiver) } catch (_: Exception) { }
-        try { requireContext().unregisterReceiver(modeRequestReceiver) } catch (_: Exception) { }
     }
 
     /** alpha1.4: 后台服务 GAIA 状态广播（电量/降噪更新） */
@@ -1361,16 +1160,7 @@ class OverviewFragment : Fragment() {
         }
     }
 
-    /** alpha1.20: GMS 弹窗请求当前模式 -> 回发 MODE_STATE（弹窗按钮高亮同步） */
-    private val modeRequestReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            AncBridge.sendModeState()
-            // alpha2.22: 一并回发 ANC 能力状态，驱动弹窗降噪按钮三态
-            AncBridge.sendAncStatus(GaiaBleClient.getInstance().ancCapabilityStatus())
-        }
-    }
-
-    /** alpha1.20: 主界面模式按钮图标（与 Google 弹窗同款绘制：电源/波浪/耳朵），颜色动态 */
+    /** alpha1.20: 主界面模式按钮图标（与通知栏同款绘制：电源/波浪/耳朵），颜色动态 */
     private fun buildMainModeIcon(mode: Int, px: Int, color: Int): android.graphics.drawable.Drawable {
         // alpha2.28: use cache (key = mode*2 + (color==white?1:0))
         val cacheKey = mode * 2 + (if (color == 0xFFFFFFFF.toInt()) 1 else 0)
@@ -1502,7 +1292,6 @@ class OverviewFragment : Fragment() {
                 }
             }
         }
-        AncBridge.sendModeState() // alpha1.20: 把当前模式同步给 GMS 弹窗（按钮高亮）
         updateStatusPanel()
     }
 
@@ -1793,7 +1582,5 @@ class OverviewFragment : Fragment() {
         private val ANC_NAMES = AncProfileLib.ANC_MODE_NAMES_FULL
         private const val SIM_MAC = "AA:BB:CC:DD:EE:FF"
         private const val SIM_NAME = "Moondrop Golden Ages 2"
-        private const val REQ_PICK_ICON = 0xE16
-        private const val GMS_ICON_PATH = "/data/user/0/com.google.android.gms/files/moondrop_icon.png"
     }
 }

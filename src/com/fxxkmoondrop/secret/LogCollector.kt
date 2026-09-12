@@ -34,24 +34,21 @@ class LogCollector {
         @JvmStatic
         fun privacyNotice(ctx: Context): String =
                 if (Lang.isZh(ctx))
-                    "日志将打包为 ZIP（含多分类日志），包含：设备型号与系统版本、应用与模块版本、" +
+                    "日志将打包为 ZIP（含多分类日志），包含：设备型号与系统版本、应用版本、" +
                     "应用设置、Root/环境检测状态、蓝牙连接信息与系统日志等。\n\n" +
                     "\u26a0\ufe0f 这些信息可能涉及设备隐私，仅供您本人调试与设备适配使用；" +
                     "请勿上传至公开平台或分享给不可信的人。"
                 else
-                    "Logs will be packaged as ZIP (multiple categories): device model & OS version, app & module version, " +
+                    "Logs will be packaged as ZIP (multiple categories): device model & OS version, app version, " +
                     "app settings, Root/env status, Bluetooth connection info, and system logs.\n\n" +
                     "\u26a0\ufe0f These may contain device privacy info, only for your own debugging & adaptation; " +
                     "please do not upload publicly or share with untrusted people."
 
         private const val ZIP_PREFIX = "FxxkMoondrop_logs_"
 
-        private var probeCtx: Context? = null
-
         /** 收集日志并打包 ZIP，返回保存路径；失败返回错误说明。须在子线程调用。 */
         @JvmStatic
         fun collect(ctx: Context): String {
-            probeCtx = ctx
             AppLog.init(ctx) // alpha2.16: 确保运行日志目录就绪
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val baseName = ZIP_PREFIX + stamp
@@ -258,8 +255,8 @@ class LogCollector {
             sb.append("==== 运行环境 ====\n")
             try {
                 sb.append("Root: ").append(if (EnvProbe.isRooted()) "检测到" else "未检测到").append('\n')
-                sb.append("FastPairHook 模块: ")
-                        .append(if (EnvProbe.isFastPairHookActive(probeCtx)) "已激活" else "未激活").append('\n')
+                sb.append("运行形态: 独立 App（内置 BLE 自扫 + GAIA 直连，无 LSPosed 依赖）\n")
+                sb.append("系统 SDK: ").append(android.os.Build.VERSION.SDK_INT).append('\n')
             } catch (e: Exception) {
                 sb.append("环境探测失败: ").append(e).append('\n')
             }

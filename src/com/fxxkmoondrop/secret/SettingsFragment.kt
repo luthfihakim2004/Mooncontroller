@@ -1,25 +1,17 @@
 package com.fxxkmoondrop.secret
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.Window
-import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -28,13 +20,18 @@ import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.BufferedReader
-import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStreamReader
 
 /**
- * alpha1.35: 设置&关于 —— 整页二级界面（替代原 Dialog 浮窗）。
- * Material You 动态取色 + 深浅色自适应（ThemeUtil 与主界面同色板）。
+ * 设置页（MainActivity 第二个 Tab，唯一权威实现）。
+ *
+ * 结构：
+ *   外观 → 通用 → 通知 → 保活与自启动 → ANC/增益/空间音频映射 → 模拟测试
+ *
+ * 已移除的内容（随 LSPosed / GMS 弹窗形态一起下线）：
+ *   · 「弹窗图标」条目（往 GMS 私有目录写图标，纯 Hook 用途）
+ *   · 「模拟断开」按钮（已无断开弹窗）
+ *   · Root 强依赖项之外的模块环境展示
  */
 @Suppress("DEPRECATION")
 class SettingsFragment : Fragment() {
@@ -49,10 +46,10 @@ class SettingsFragment : Fragment() {
             if (!GaiaBleClient.isSimConnected()) return
             GaiaBleClient.setSimConnected(false)
             BatteryStore.clearGaia(SIM_MAC)
-            PopupGate.clear(SIM_MAC, SIM_NAME)
+            NotifCenter.refresh(requireContext())
         }
     }
-    private var seedRow: LinearLayout? = null // alpha2.8: 种子颜色行（动态取色关闭时显示；出现/消失动画）
+    private var seedRow: LinearLayout? = null // 种子颜色行（动态取色关闭时显示；出现/消失动画）
 
     override fun onCreateView(inflater: LayoutInflater, containerView: ViewGroup?,
                               savedInstanceState: Bundle?): View? {
@@ -60,7 +57,6 @@ class SettingsFragment : Fragment() {
         Lang.refresh(requireContext())
         pal = ThemeUtil.Palette(requireContext())
 
-        // alpha1.36: 窗口背景=surface + 系统栏透明（顶部完全铺满，无空白带；深浅色自适应）
         val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
         if (resId > 0) statusBarH = resources.getDimensionPixelSize(resId)
 
@@ -69,19 +65,17 @@ class SettingsFragment : Fragment() {
         root.setBackgroundColor(pal.surface)
         root.setPadding(0, statusBarH, 0, 0)
 
-        // ── M3 Top App Bar：矢量返回按钮（alpha1.36 修复变形/错位）──
         root.addView(M3Ui.topBarTitle(requireActivity(), pal, Lang.t("设置", "Settings")), LinearLayout.LayoutParams(-1, -2))
         root.addView(spacer(dp(8)))
 
-        // ── 内容（可滚动）──
         val sv = ScrollView(requireContext())
         val box = LinearLayout(requireContext())
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(16), 0, dp(16), dp(24))
 
+        // ─────────────────────────────── 外观 ───────────────────────────────
         box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("外观", "Appearance")))
 
-        // ── 外观（官方 HomeAppearanceSheet 对位：主题模式 / 动态取色 / AMOLED / 种子色）──
         val appear = LinearLayout(requireContext())
         appear.orientation = LinearLayout.VERTICAL
         appear.setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -89,6 +83,7 @@ class SettingsFragment : Fragment() {
         appearBg.setColor(pal.card)
         appearBg.setCornerRadius(dp(24).toFloat())
         appear.background = appearBg
+
         // 主题模式：跟随系统 / 浅色 / 深色（3 段 pill）
         val modeRow = LinearLayout(requireContext())
         modeRow.orientation = LinearLayout.HORIZONTAL
@@ -119,9 +114,9 @@ class SettingsFragment : Fragment() {
         appear.addView(spacer(dp(6)))
         appear.addView(makeAppearDivider(), appearDividerLp())
 
-        // 动态取色 + AMOLED 开关（官方主题设置）
         val swDyn = makeSwitchRow(Lang.t("动态取色", "Dynamic color"),
-                Lang.t("跟随壁纸调色；关闭后使用下方种子颜色", "Follow wallpaper; uses seed color below when off"), makeThemeSwitch("dynamic_color", true, Lang.t("动态取色", "Dynamic color")))
+                Lang.t("跟随壁纸调色；关闭后使用下方种子颜色", "Follow wallpaper; uses seed color below when off"),
+                makeThemeSwitch("dynamic_color", true, Lang.t("动态取色", "Dynamic color")))
         appear.addView(swDyn, LinearLayout.LayoutParams(-1, -2))
         appear.addView(makeAppearDivider(), appearDividerLp())
         val swAmoled = makeSwitchRow(Lang.t("AMOLED 纯黑", "AMOLED pure black"),
@@ -160,7 +155,6 @@ class SettingsFragment : Fragment() {
         if (!ThemeUtil.dynColor(requireContext())) {
             appear.addView(makeAppearDivider(), appearDividerLp())
             appear.addView(seedRow, LinearLayout.LayoutParams(-1, -2))
-            // alpha2.8: 种子颜色行入场动画（fade + slide，Material emphasized）
             seedRow!!.alpha = 0f
             seedRow!!.translationY = dp(8).toFloat()
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -171,51 +165,102 @@ class SettingsFragment : Fragment() {
         box.addView(appear, LinearLayout.LayoutParams(-1, -2))
         box.addView(spacer(dp(14)))
 
+        // ─────────────────────────────── 通用 ───────────────────────────────
         box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("通用", "General")))
-
-        // ── alpha2.38.10 语言（0=跟随系统 1=中文 2=English，三选一 pill）──
         box.addView(makeLangRow())
 
-        // ── 检查权限 / 日志抓取 / 弹窗图标：官方分组卡片 ──
         val rowPerm = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_search, Lang.t("检查权限", "Check permissions"),
-                Lang.t("蓝牙、通知、悬浮窗、Root/模块环境", "Bluetooth, notifications, floating window, Root/module env"),
+                Lang.t("蓝牙、通知、电池白名单、后台服务与运行环境", "Bluetooth, notification, battery whitelist, service & env"),
                 M3Ui.chevron(requireActivity(), pal.onVariant)) {
             requireActivity().startActivity(Intent(requireContext(), PermissionActivity::class.java))
         }
         val rowLog = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_log, Lang.t("日志抓取（设备适配）", "Log capture (device adaptation)"),
                 Lang.t("收集设备信息与运行日志，导出 ZIP（含隐私声明）", "Collect device info and logs, export ZIP (incl. privacy notice)"),
                 M3Ui.chevron(requireActivity(), pal.onVariant)) { showLogDialog() }
-        val iconState = TextView(requireContext())
-        iconState.textSize = 13f
-        iconState.setTextColor(pal.primary)
-        iconState.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        iconCustomExistsAsync { exists ->
-            iconState.text = if (exists) Lang.t("已自定义", "Custom") else Lang.t("默认", "Default")
+
+        // alpha2.31: 通知显示设置（自定义类别编辑页）
+        val rowNotif = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_image,
+                Lang.t("通知显示设置", "Notification display"),
+                Lang.t("自定义常驻通知显示哪些类别：设备名 / 电量明细 / 降噪快捷按钮",
+                        "Choose which categories the persistent notification shows: name / battery / ANC buttons"),
+                M3Ui.chevron(requireActivity(), pal.onVariant)) {
+            requireActivity().startActivity(Intent(requireContext(), NotifSettingsActivity::class.java))
         }
-        val rowIcon = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_image, Lang.t("弹窗图标", "Popup icon"),
-                Lang.t("Google 弹窗显示的耳机图标（从相册选择，或恢复默认）", "Earbud icon shown in the Google popup (choose from gallery, or restore default)"), iconState) {
-            iconCustomExistsAsync { exists ->
-                iconState.text = if (exists) Lang.t("已自定义", "Custom") else Lang.t("默认", "Default")
-                showIconDialog(exists)
+        box.addView(M3Ui.groupCard(requireActivity(), pal, rowPerm, rowNotif, rowLog))
+
+        box.addView(spacer(dp(14)))
+
+        // ─────────────────────────────── 通知 ───────────────────────────────
+        box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("通知", "Notification")))
+
+        // 显示抗风噪按钮（影响主界面 + 常驻通知的模式档位默认值）
+        val swWind = makeTintedSwitch()
+        swWind.isChecked = getSP().getBoolean("show_wind", true)
+        val rowWind = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_ac_unit, Lang.t("显示抗风噪按钮", "Show wind-noise button"),
+                Lang.t("在主界面显示抗风噪模式；关闭后仅显示 关闭/降噪/透传", "Show wind-noise mode in main UI; off shows only Off/ANC/Transparency"),
+                swWind, null)
+        swWind.setOnCheckedChangeListener { _, checked ->
+            getSP().edit().putBoolean("show_wind", checked).commit()
+        }
+
+        // 无连接时也常驻（前台服务保活的开关）
+        val swFgIdle = makeTintedSwitch()
+        swFgIdle.isChecked = NotifConfig.getBool(requireContext(), NotifConfig.K_FG_IDLE, false)
+        val rowFgIdle = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_power, Lang.t("无连接时也常驻", "Stay resident when idle"),
+                Lang.t("没有连接耳机时也把服务顶成前台并保留一条低优先级通知，保活更稳（可划掉通知上的「关闭监听」退出）",
+                        "Keep a low-priority notification and foreground service even when no earbuds are connected (tap “Stop listening” to exit)"),
+                swFgIdle, null)
+        swFgIdle.setOnCheckedChangeListener { _, checked ->
+            NotifConfig.setBool(requireContext(), NotifConfig.K_FG_IDLE, checked)
+            NotifCenter.invalidate(requireContext())
+            if (checked) {
+                // 立刻拉起服务让它自己顶前台
+                try {
+                    requireContext().startService(Intent(requireContext(), HeadsetDetectService::class.java))
+                } catch (_: Exception) { }
             }
         }
-        box.addView(M3Ui.groupCard(requireActivity(), pal, rowPerm, rowLog, rowIcon))
 
-        box.addView(spacer(dp(10)))
+        box.addView(M3Ui.groupCard(requireActivity(), pal, rowWind, rowFgIdle))
+        box.addView(spacer(dp(14)))
 
-        box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("行为", "Behavior")))
+        // ────────────────────────── 保活与自启动 ──────────────────────────
+        box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("保活与自启动", "Keep-alive & Auto-start")))
 
-        // ── Root 强力保活 ──
-        val swRoot = makeTintedSwitch()
-        swRoot.isChecked = getSP().getBoolean("root_protect", false)
-        val rowRoot = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_power, Lang.t("Root 强力保活", "Root force keep-alive"),
-                Lang.t("开机自启 + 后台防杀（需 Root）", "Auto-start + background anti-kill (requires Root)"), swRoot, null)
-        swRoot.setOnCheckedChangeListener { _, checked ->
-            if (checked) showRootWarnDialog(swRoot)
-            else applyRootProtect(false)
+        // 开机自启动（enable）：BootReceiver + 保活心跳共同遵循这个开关
+        val swEnable = makeTintedSwitch()
+        swEnable.isChecked = getSP().getBoolean("enable", true)
+        val rowEnable = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_play, Lang.t("开机自启动", "Auto-start on boot"),
+                Lang.t("开机 / 覆盖安装后自动启动后台监听，并由 30 秒心跳保活", "Start monitoring after boot / app update, kept alive by a 30s heartbeat"),
+                swEnable, null)
+        swEnable.setOnCheckedChangeListener { _, checked ->
+            getSP().edit().putBoolean("enable", checked).commit()
+            if (checked) {
+                AliveReceiver.scheduleNext(requireContext())
+                try {
+                    requireContext().startService(Intent(requireContext(), HeadsetDetectService::class.java))
+                } catch (_: Exception) { }
+            } else {
+                AliveReceiver.cancel(requireContext())
+                NotifCenter.hide(requireContext())
+                try {
+                    requireContext().stopService(Intent(requireContext(), HeadsetDetectService::class.java))
+                } catch (_: Exception) { }
+            }
         }
 
-        // ── 后台隐藏 ──
+        // 启动应用时自动监听（auto_service）
+        val swAuto = makeTintedSwitch()
+        swAuto.isChecked = getSP().getBoolean("auto_service", true)
+        val rowAuto = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_play, Lang.t("启动应用时自动监听", "Auto monitor on launch"),
+                Lang.t("打开应用时自动开始监听；连接耳机后自动直连 GAIA 读电量与控制降噪",
+                        "Start monitoring when the app opens; auto-connect GAIA on earphone connect"),
+                swAuto, null)
+        swAuto.setOnCheckedChangeListener { _, checked ->
+            getSP().edit().putBoolean("auto_service", checked).commit()
+        }
+
+        // 后台隐藏（bg_hide）
         val swBg = makeTintedSwitch()
         swBg.isChecked = getSP().getBoolean("bg_hide", false)
         val rowBg = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_block, Lang.t("后台隐藏", "Hide in background"),
@@ -224,32 +269,26 @@ class SettingsFragment : Fragment() {
             getSP().edit().putBoolean("bg_hide", checked).commit()
         }
 
-        // ── 启动自动监听 ──
-        val swAuto = makeTintedSwitch()
-        swAuto.isChecked = getSP().getBoolean("auto_service", true)
-        val rowAuto = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_play, Lang.t("启动自动监听", "Auto monitor on launch"),
-                Lang.t("启动应用时自动监听；连接耳机自动直连 GAIA 读取电量与控制降噪", "Auto monitor on launch; auto-connect GAIA to read battery & ANC on connect"), swAuto, null)
-        swAuto.setOnCheckedChangeListener { _, checked ->
-            getSP().edit().putBoolean("auto_service", checked).commit()
+        // Root 强力保活（可选增强，非必需）
+        val swRoot = makeTintedSwitch()
+        swRoot.isChecked = getSP().getBoolean("root_protect", false)
+        val rowRoot = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_power, Lang.t("Root 强力保活（可选）", "Root force keep-alive (optional)"),
+                Lang.t("额外写入 Magisk 开机脚本 + 电池白名单；无 Root 时上面的机制已足够",
+                        "Extra Magisk boot script + battery whitelist; the mechanisms above are enough without Root"),
+                swRoot, null)
+        swRoot.setOnCheckedChangeListener { _, checked ->
+            if (checked) showRootWarnDialog(swRoot)
+            else applyRootProtect(false)
         }
 
-        // ── 显示抗风噪按钮（alpha2.26.2：可选隐藏，弹窗与主界面同步生效）──
-        val swWind = makeTintedSwitch()
-        swWind.isChecked = getSP().getBoolean("show_wind", true)
-        val rowWind = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_ac_unit, Lang.t("显示抗风噪按钮", "Show wind-noise button"),
-                Lang.t("在弹窗和主界面显示抗风噪模式；关闭后仅显示 关闭/降噪/透传", "Show wind-noise mode in popup & main UI; off shows only Off/ANC/Transparency"), swWind, null)
-        swWind.setOnCheckedChangeListener { _, checked ->
-            getSP().edit().putBoolean("show_wind", checked).commit()
-        }
-
-        // 行为区分组卡片
-        box.addView(M3Ui.groupCard(requireActivity(), pal, rowRoot, rowBg, rowAuto, rowWind))
+        box.addView(M3Ui.groupCard(requireActivity(), pal, rowEnable, rowAuto, rowBg, rowRoot))
         box.addView(spacer(dp(14)))
 
-                // ── ANC 按钮映射（alpha2.26.2：用户自定义，不硬编码）──
+        // ───────────────────────── ANC 按钮映射 ─────────────────────────
         box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("ANC 按钮映射", "ANC Button Mapping")))
         val ancMapHint = TextView(requireContext())
-        ancMapHint.text = Lang.t("自定义降噪按钮发送的设备码（0-5）。手动修改后即自定义映射并优先生效。", "Device code (0-5) sent by the ANC button. Editing makes it a custom mapping with priority.")
+        ancMapHint.text = Lang.t("自定义降噪按钮发送的设备码（0-5）。手动修改后即自定义映射并优先生效。",
+                "Device code (0-5) sent by the ANC button. Editing makes it a custom mapping with priority.")
         ancMapHint.textSize = 12f
         ancMapHint.setTextColor(pal.onVariant)
         ancMapHint.setPadding(dp(4), 0, dp(4), dp(6))
@@ -258,18 +297,7 @@ class SettingsFragment : Fragment() {
         val ancMapDefaults = GaiaBleClient.getInstance().getEffectiveAncMap()
         val ancMapRows = ArrayList<View>()
         for (i in 0..3) {
-            val et = EditText(requireContext())
-            et.inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            et.setText(getSP().getInt("anc_map_" + i, ancMapDefaults[i]).toString())
-            et.textSize = 15f
-            et.gravity = Gravity.CENTER
-            et.setPadding(dp(8), dp(4), dp(8), dp(4))
-            val etBg = GradientDrawable()
-            etBg.shape = GradientDrawable.RECTANGLE
-            etBg.setStroke(dp(1), pal.outline)
-            etBg.setColor(pal.surface)
-            etBg.setCornerRadius(dp(8).toFloat())
-            et.background = etBg
+            val et = makeNumberField(getSP().getInt("anc_map_" + i, ancMapDefaults[i]).toString())
             et.addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) {
                     val v = s?.toString()?.trim()?.toIntOrNull()
@@ -287,10 +315,11 @@ class SettingsFragment : Fragment() {
         box.addView(M3Ui.groupCard(requireActivity(), pal, *ancMapRows.toTypedArray()))
         box.addView(spacer(dp(10)))
 
-        // ── 增益映射（alpha2.37：用户自定义增益设备码，同 ANC 映射逻辑）──
+        // ───────────────────────── 增益按钮映射 ─────────────────────────
         box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("增益按钮映射", "Gain Button Mapping")))
         val gainMapHint = TextView(requireContext())
-        gainMapHint.text = Lang.t("自定义增益按钮发送的设备码（0-9）。留空或设为 -1 可隐藏对应档位。", "Device code (0-9) sent by gain button. Blank or -1 to hide that level.")
+        gainMapHint.text = Lang.t("自定义增益按钮发送的设备码（0-9）。留空或设为 -1 可隐藏对应档位。",
+                "Device code (0-9) sent by gain button. Blank or -1 to hide that level.")
         gainMapHint.textSize = 12f
         gainMapHint.setTextColor(pal.onVariant)
         gainMapHint.setPadding(dp(4), 0, dp(4), dp(6))
@@ -300,19 +329,8 @@ class SettingsFragment : Fragment() {
         val gainDefaults = AncProfileLib.resolveDc(GaiaBleClient.getInstance().getConnectedDeviceName()).gainMap
         val gainMapRows = ArrayList<View>()
         for (i in 0 until gainCount) {
-            val et = EditText(requireContext())
-            et.inputType = android.text.InputType.TYPE_CLASS_NUMBER
             val savedVal = getSP().getInt("gain_map_" + i, gainDefaults.getOrElse(i) { i })
-            et.setText(savedVal.toString())
-            et.textSize = 15f
-            et.gravity = Gravity.CENTER
-            et.setPadding(dp(8), dp(4), dp(8), dp(4))
-            val etBg = GradientDrawable()
-            etBg.shape = GradientDrawable.RECTANGLE
-            etBg.setStroke(dp(1), pal.outline)
-            etBg.setColor(pal.surface)
-            etBg.setCornerRadius(dp(8).toFloat())
-            et.background = etBg
+            val et = makeNumberField(savedVal.toString())
             val labelIdx = i
             et.addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) {
@@ -331,7 +349,7 @@ class SettingsFragment : Fragment() {
         box.addView(M3Ui.groupCard(requireActivity(), pal, *gainMapRows.toTypedArray()))
         box.addView(spacer(dp(10)))
 
-        // ── 空间音频追踪模式（alpha2.37：用户自定义标签）──
+        // ──────────────────── 空间音频追踪标签 ────────────────────
         box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("空间音频追踪标签", "Spatial Audio Tracking Labels")))
         val trackHint = TextView(requireContext())
         trackHint.text = Lang.t("自定义空间音频各追踪模式显示名称。", "Customize display names for each spatial audio tracking mode.")
@@ -342,17 +360,7 @@ class SettingsFragment : Fragment() {
         val trackLabels = DeviceControlBridge.trackingLabels()
         val trackRows = ArrayList<View>()
         for (i in trackLabels.indices) {
-            val et = EditText(requireContext())
-            et.setText(getSP().getString("track_label_" + i, trackLabels[i]))
-            et.textSize = 15f
-            et.setSingleLine(true)
-            et.setPadding(dp(8), dp(4), dp(8), dp(4))
-            val etBg = GradientDrawable()
-            etBg.shape = GradientDrawable.RECTANGLE
-            etBg.setStroke(dp(1), pal.outline)
-            etBg.setColor(pal.surface)
-            etBg.setCornerRadius(dp(8).toFloat())
-            et.background = etBg
+            val et = makeTextField(getSP().getString("track_label_" + i, trackLabels[i]) ?: trackLabels[i])
             val labelIdx = i
             et.addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) {
@@ -370,26 +378,22 @@ class SettingsFragment : Fragment() {
         box.addView(M3Ui.groupCard(requireActivity(), pal, *trackRows.toTypedArray()))
         box.addView(spacer(dp(10)))
 
-        // ── 重置自定义映射（alpha2.37）──
+        // ──────────────────── 重置自定义映射 ────────────────────
         val resetBtn = makeM3Button(Lang.t("重置所有自定义映射", "Reset all custom mappings"), R.drawable.ic_settings,
                 pal.container, pal.onContainer) {
             val editor = getSP().edit()
-            // 清除 ANC 映射
             for (i in 0..3) editor.remove("anc_map_" + i)
             editor.remove("anc_map_custom")
-            // 清除增益映射
             for (i in 0 until gainCount) editor.remove("gain_map_" + i)
-            // 清除追踪标签
             for (i in trackLabels.indices) editor.remove("track_label_" + i)
             editor.commit()
-            android.widget.Toast.makeText(requireContext(), Lang.t("已重置所有自定义映射", "All custom mappings reset"), android.widget.Toast.LENGTH_SHORT).show()
-            // 刷新当前页面
+            Toast.makeText(requireContext(), Lang.t("已重置所有自定义映射", "All custom mappings reset"), Toast.LENGTH_SHORT).show()
             requireActivity().recreate()
         }
         box.addView(resetBtn, LinearLayout.LayoutParams(-1, -2))
         box.addView(spacer(dp(10)))
 
-        // ── 模拟测试（alpha2.3 从主页迁入；真实耳机连接时禁用）──
+        // ──────────────────── 模拟测试 ────────────────────
         box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("模拟测试", "Simulation Test")))
         val simBox = LinearLayout(requireContext())
         simBox.orientation = LinearLayout.VERTICAL
@@ -398,21 +402,35 @@ class SettingsFragment : Fragment() {
         simBg.setColor(pal.card)
         simBg.setCornerRadius(dp(24).toFloat())
         simBox.background = simBg
+
+        val simHint = TextView(requireContext())
+        simHint.text = Lang.t("用于预览常驻通知：开启后会立刻挂出一条模拟通知，30 秒后自动恢复。",
+                "Preview the persistent notification: it appears immediately and auto-restores after 30s.")
+        simHint.textSize = 12f
+        simHint.setTextColor(pal.onVariant)
+        simHint.setPadding(dp(4), 0, dp(4), dp(8))
+        simBox.addView(simHint, LinearLayout.LayoutParams(-1, -2))
+
         simConnBtn = makeM3Button(Lang.t("模拟连接 耳机", "Simulate connect earbuds"), R.drawable.ic_bluetooth, pal.container, pal.onContainer) {
-            // 模拟连接：GAIA 模拟态 + 左右耳模拟电量 + 默认降噪模式 + 弹窗（可重复点击）
+            // 模拟连接：GAIA 模拟态 + 左右耳模拟电量 + 默认降噪模式 + 刷新常驻通知（可重复点击）
             GaiaBleClient.setSimConnected(true)
             BatteryStore.setGaiaLevel(SIM_MAC, 1, 86)
             BatteryStore.setGaiaLevel(SIM_MAC, 2, 72)
             AncBridge.notifyAncMode(1)
-            PopupGate.clear(SIM_MAC, SIM_NAME)
-            PopupGate.tryShowConnected(requireContext(), SIM_MAC, SIM_NAME)
-            // alpha2.7: 模拟弹窗消失后自动恢复（自带弹窗用 hide 钩子，GMS 弹窗用 30s 兜底）
+            NotifCenter.invalidate(requireContext())
             simRestoreHandler.removeCallbacks(simRestoreRunnable)
             simRestoreHandler.postDelayed(simRestoreRunnable, 30000)
         }
         simBox.addView(simConnBtn, LinearLayout.LayoutParams(-1, -2))
         simBox.addView(spacer(dp(10)))
-        // alpha2.38: 模拟断开按钮已移除（不再有断开弹窗，30s 自动恢复即可）
+
+        val simDiscBtn = makeM3Button(Lang.t("模拟断开 耳机", "Simulate disconnect"), R.drawable.ic_bluetooth, pal.container, pal.onContainer) {
+            simRestoreHandler.removeCallbacks(simRestoreRunnable)
+            GaiaBleClient.setSimConnected(false)
+            BatteryStore.clearGaia(SIM_MAC)
+            NotifCenter.invalidate(requireContext())
+        }
+        simBox.addView(simDiscBtn, LinearLayout.LayoutParams(-1, -2))
         box.addView(simBox, LinearLayout.LayoutParams(-1, -2))
 
         sv.addView(box, FrameLayout.LayoutParams(-1, -2))
@@ -428,6 +446,38 @@ class SettingsFragment : Fragment() {
 
     private fun spacer(h: Int): View = View(requireContext()).apply {
         layoutParams = LinearLayout.LayoutParams(1, h)
+    }
+
+    /** 数字输入框（ANC / 增益映射用） */
+    private fun makeNumberField(initial: String): android.widget.EditText {
+        val et = android.widget.EditText(requireContext())
+        et.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        et.setText(initial)
+        et.textSize = 15f
+        et.gravity = Gravity.CENTER
+        et.setPadding(dp(8), dp(4), dp(8), dp(4))
+        et.background = inputBg()
+        return et
+    }
+
+    /** 文本输入框（追踪标签用） */
+    private fun makeTextField(initial: String): android.widget.EditText {
+        val et = android.widget.EditText(requireContext())
+        et.setText(initial)
+        et.textSize = 15f
+        et.setSingleLine(true)
+        et.setPadding(dp(8), dp(4), dp(8), dp(4))
+        et.background = inputBg()
+        return et
+    }
+
+    private fun inputBg(): GradientDrawable {
+        val etBg = GradientDrawable()
+        etBg.shape = GradientDrawable.RECTANGLE
+        etBg.setStroke(dp(1), pal.outline)
+        etBg.setColor(pal.surface)
+        etBg.setCornerRadius(dp(8).toFloat())
+        return etBg
     }
 
     private fun makeM3Button(text: String, iconRes: Int, bgColor: Int, textColor: Int,
@@ -484,6 +534,8 @@ class SettingsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         updateSimState()
+        // 从通知设置页返回时，配置可能已变，立刻按新配置重绘通知
+        NotifCenter.invalidate(requireContext())
     }
 
     private fun makeMaterialTextButton(text: String, color: Int, l: View.OnClickListener): TextView {
@@ -504,27 +556,23 @@ class SettingsFragment : Fragment() {
         return b
     }
 
-    /** 通用导航行（alpha1.36: M3Ui 卡片行——圆形容器图标 + chevron） */
-    private fun makeNavRow(iconRes: Int, title: String, sub: String, onNav: Runnable): LinearLayout =
-            M3Ui.navRow(requireActivity(), pal, iconRes, title, sub, onNav)
-
     /** alpha2.38.10: 语言切换行（0=跟随系统 1=中文 2=English，三段 pill） */
     private fun makeLangRow(): LinearLayout {
-        val box = LinearLayout(requireContext())
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(14), dp(12), dp(14), dp(12))
+        val boxl = LinearLayout(requireContext())
+        boxl.orientation = LinearLayout.VERTICAL
+        boxl.setPadding(dp(14), dp(12), dp(14), dp(12))
         val bg = GradientDrawable()
         bg.setColor(pal.card)
         bg.setCornerRadius(dp(24).toFloat())
-        box.background = bg
+        boxl.background = bg
 
         val title = TextView(requireContext())
         title.text = "语言 / Language"
         title.textSize = 14f
         title.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         title.setTextColor(pal.onSurface)
-        box.addView(title, LinearLayout.LayoutParams(-1, -2))
-        box.addView(spacer(dp(10)))
+        boxl.addView(title, LinearLayout.LayoutParams(-1, -2))
+        boxl.addView(spacer(dp(10)))
 
         val row = LinearLayout(requireContext())
         row.orientation = LinearLayout.HORIZONTAL
@@ -551,22 +599,22 @@ class SettingsFragment : Fragment() {
             row.addView(mb, LinearLayout.LayoutParams(0, -2, 1f))
             if (mi < 2) row.addView(spacer(dp(6)))
         }
-        box.addView(row, LinearLayout.LayoutParams(-1, -2))
-        return box
+        boxl.addView(row, LinearLayout.LayoutParams(-1, -2))
+        return boxl
     }
 
-    /** 通用开关行（alpha1.36: M3Ui 卡片行） */
+    /** 通用开关行（M3Ui 卡片行） */
     private fun makeSwitchRow(title: String, sub: String, sw: MaterialSwitch): LinearLayout =
             M3Ui.switchRow(requireActivity(), pal, title, sub, sw)
 
-    /** alpha2.8: 外观卡行间分隔线（与 groupCard 同款淡线） */
+    /** 外观卡行间分隔线（与 groupCard 同款淡线） */
     private fun makeAppearDivider(): View {
         val d = View(requireContext())
         d.setBackgroundColor((pal.outline and 0x00FFFFFF) or 0x2E000000)
         return d
     }
 
-    /** alpha2.8: 分隔线布局参数（1dp 高，左右 16dp 边距，与 groupCard 对齐） */
+    /** 分隔线布局参数（1dp 高，左右 16dp 边距，与 groupCard 对齐） */
     private fun appearDividerLp(): LinearLayout.LayoutParams {
         val lp = LinearLayout.LayoutParams(-1, dp(1))
         lp.marginStart = dp(16)
@@ -574,7 +622,7 @@ class SettingsFragment : Fragment() {
         return lp
     }
 
-    /** 官方主题设置开关（MaterialSwitch），改动即存 SP + 重建 */
+    /** 主题设置开关（MaterialSwitch），改动即存 SP + 重建 */
     private fun makeThemeSwitch(key: String, def: Boolean, label: String): MaterialSwitch {
         val sw = MaterialSwitch(requireContext())
         sw.isChecked = getSP().getBoolean(key, def)
@@ -587,14 +635,13 @@ class SettingsFragment : Fragment() {
                 intArrayOf(pal.onPrimary, pal.onSurface)))
         sw.setOnCheckedChangeListener { _, checked ->
             getSP().edit().putBoolean(key, checked).commit()
-            // alpha2.8: 开启动态取色 -> 先播种子颜色行消失动画，再重建（Material fade+slide）
             if (key == "dynamic_color" && checked
                     && seedRow != null && seedRow!!.parent != null) {
                 seedRow!!.animate().alpha(0f).translationY(dp(8).toFloat()).setDuration(200).start()
                 android.os.Handler(android.os.Looper.getMainLooper())
                         .postDelayed({ requireActivity().recreate() }, 550)
             } else {
-                // alpha2.7: 等 MaterialSwitch 动画播完再重建（立即 recreate 会吞掉开关动画）
+                // 等 MaterialSwitch 动画播完再重建（立即 recreate 会吞掉开关动画）
                 android.os.Handler(android.os.Looper.getMainLooper())
                         .postDelayed({ requireActivity().recreate() }, 350)
             }
@@ -606,7 +653,7 @@ class SettingsFragment : Fragment() {
         Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
     }
 
-    // ── Root 强力保活（与 alpha1.34 行为一致）──
+    // ── Root 强力保活（可选增强；无 Root 时走上面的开机自启 + 心跳 + 前台服务）──
     private fun hasRoot(): Boolean {
         val out = runRoot("id")
         return out != null && out.contains("uid=0")
@@ -674,7 +721,8 @@ class SettingsFragment : Fragment() {
         if (enable) {
             if (!hasRoot()) {
                 showSimpleDialog(Lang.t("未检测到 Root", "Root not detected"),
-                        Lang.t("未检测到 Root 权限，无法启用强力保活。请确认设备已 root 且允许本应用使用 su。", "Root not detected. Cannot enable force keep-alive. Confirm rooted & allow su."))
+                        Lang.t("未检测到 Root 权限，无法启用强力保活。请确认设备已 root 且允许本应用使用 su。",
+                                "Root not detected. Cannot enable force keep-alive. Confirm rooted & allow su."))
                 getSP().edit().putBoolean("root_protect", false).commit()
                 return
             }
@@ -704,7 +752,7 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    // ── 日志抓取（alpha1.37）：Material 隐私声明弹窗 → 后台收集 → 显示路径 ──
+    // ── 日志抓取：Material 隐私声明弹窗 → 后台收集 → 显示路径 ──
     private fun showLogDialog() {
         showMaterialConfirm(Lang.t("日志抓取 · 隐私声明", "Log capture · Privacy notice"),
                 LogCollector.privacyNotice(requireContext()),
@@ -714,8 +762,10 @@ class SettingsFragment : Fragment() {
                 val path = LogCollector.collect(requireContext())
                 requireActivity().runOnUiThread {
                     showSimpleDialog(Lang.t("日志已保存", "Log saved"),
-                            Lang.t("已打包为 ZIP（含 6 条分类日志：系统/应用/蓝牙/环境/logcat/运行日志）。\n\n路径：\n", "Packaged as ZIP (6 log categories: system/app/bluetooth/env/logcat/run).\n\nPath:\n") + path +
-                                    Lang.t("\n\n您可自行将文件分享给开发者进行设备适配分析。", "\n\nYou can share it with the developer for device adaptation."))
+                            Lang.t("已打包为 ZIP（含 6 条分类日志：系统/应用/蓝牙/环境/logcat/运行日志）。\n\n路径：\n",
+                                    "Packaged as ZIP (6 log categories: system/app/bluetooth/env/logcat/run).\n\nPath:\n") + path +
+                                    Lang.t("\n\n您可自行将文件分享给开发者进行设备适配分析。",
+                                            "\n\nYou can share it with the developer for device adaptation."))
                 }
             }.start()
         }
@@ -762,170 +812,7 @@ class SettingsFragment : Fragment() {
         d.show()
     }
 
-    // ── 弹窗图标（与 alpha1.34 行为一致）──
-    private fun iconCustomExists(): Boolean {
-        val r = runRoot("test -f $GMS_ICON_PATH && echo CUSTOM")
-        return r != null && r.contains("CUSTOM")
-    }
-
-    private fun iconCustomExistsAsync(callback: (Boolean) -> Unit) {
-        Thread {
-            val exists = iconCustomExists()
-            requireActivity().runOnUiThread { callback(exists) }
-        }.start()
-    }
-
-    private fun showIconDialog(custom: Boolean) {
-        val accent = pal.primary
-        val (dlg, card) = M3Ui.materialDialog(requireContext(), accent, pal.card)
-        card.addView(M3Ui.dialogTitle(requireContext(),
-                Lang.t("弹窗图标（当前：", "Popup icon (current: ") + (if (custom) Lang.t("已自定义", "Custom") else Lang.t("默认", "Default")) + "）", accent),
-                LinearLayout.LayoutParams(-1, -2))
-        card.addView(spacer(dp(10)))
-
-        val items = if (custom) arrayOf(Lang.t("从相册选择", "Choose from gallery"), Lang.t("恢复默认图标", "Restore default icon")) else arrayOf(Lang.t("从相册选择", "Choose from gallery"))
-        val subs = if (custom) arrayOf(
-                Lang.t("选择一张图片，替换 Google 弹窗显示的耳机图标", "Choose an image to replace the earbud icon in the Google popup"),
-                Lang.t("删除自定义图标，恢复软件自带默认图", "Remove the custom icon and restore the default"))
-        else arrayOf(Lang.t("选择一张图片，替换 Google 弹窗显示的耳机图标", "Choose an image to replace the earbud icon in the Google popup"))
-        for (i in items.indices) {
-            val which = i
-            val row = LinearLayout(requireContext())
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(12), dp(12), dp(12), dp(12))
-            val rowBg = GradientDrawable()
-            rowBg.setColor(if (pal.dark) 0x14FFFFFF else 0x0A000000)
-            rowBg.setCornerRadius(dp(14).toFloat())
-            row.background = RippleDrawable(
-                    ColorStateList.valueOf(if (pal.dark) 0x33FFFFFF else 0x22000000), rowBg, null)
-            val col = LinearLayout(requireContext())
-            col.orientation = LinearLayout.VERTICAL
-            val t1 = TextView(requireContext())
-            t1.text = items[i]
-            t1.textSize = 15f
-            t1.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            t1.setTextColor(pal.onSurface)
-            col.addView(t1, LinearLayout.LayoutParams(-2, -2))
-            val t2 = TextView(requireContext())
-            t2.text = subs[i]
-            t2.textSize = 12f
-            t2.setTextColor(pal.onVariant)
-            t2.alpha = 0.7f
-            col.addView(t2, LinearLayout.LayoutParams(-2, -2))
-            row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(M3Ui.chevron(requireActivity(), accent), LinearLayout.LayoutParams(-2, -2))
-            row.setOnClickListener {
-                dlg.dismiss()
-                if (which == 0) {
-                    val pick = Intent(Intent.ACTION_GET_CONTENT)
-                    pick.type = "image/*"
-                    pick.addCategory(Intent.CATEGORY_OPENABLE)
-                    try {
-                        requireActivity().startActivityForResult(
-                                Intent.createChooser(pick, Lang.t("选择耳机图标", "Choose earbud icon")), REQ_PICK_ICON)
-                    } catch (t: Throwable) {
-                        toast("无法打开选择器: ${t.message}")
-                    }
-                } else {
-                    resetCustomIcon()
-                }
-            }
-            card.addView(row, LinearLayout.LayoutParams(-1, -2))
-            card.addView(spacer(dp(8)))
-        }
-        val btnRow = LinearLayout(requireContext())
-        btnRow.gravity = Gravity.END
-        btnRow.addView(makeMaterialTextButton("取消", accent) { dlg.dismiss() })
-        card.addView(btnRow, LinearLayout.LayoutParams(-1, -2))
-        val w2 = dlg.window
-        if (w2 != null) w2.setLayout((resources.displayMetrics.widthPixels * 0.85f).toInt(), -2)
-        dlg.show()
-    }
-
-    private fun resetCustomIcon() {
-        Thread {
-            val r = runRoot("rm -f $GMS_ICON_PATH && echo OK")
-            val ok = r != null && r.contains("OK")
-            requireActivity().runOnUiThread {
-                toast(if (ok) "✅ 已恢复默认图标（下次连接生效）" else "恢复失败，请检查 Root")
-            }
-        }.start()
-    }
-
-    private fun saveIconFromUri(uri: Uri) {
-        Thread {
-            try {
-                val input = requireContext().contentResolver.openInputStream(uri)
-                if (input == null) {
-                    requireActivity().runOnUiThread { toast("无法读取所选图片") }
-                    return@Thread
-                }
-                var bmp = BitmapFactory.decodeStream(input)
-                try { input.close() } catch (_: Exception) { }
-                if (bmp == null) {
-                    requireActivity().runOnUiThread { toast("图片解码失败") }
-                    return@Thread
-                }
-                val w = bmp.width
-                val h = bmp.height
-                var longSide = Math.max(w, h)
-                var target = if (longSide > 512) 512 else longSide
-                val out = File(requireContext().cacheDir, "moondrop_custom_icon.png")
-                var scaled = bmp
-                for (i in 0 until 4) {
-                    if (target < 128) break
-                    val sc = target / Math.max(longSide, 1).toFloat()
-                    if (sc < 1f) {
-                        val s2 = Bitmap.createScaledBitmap(bmp,
-                                Math.max(1, (w * sc).toInt()), Math.max(1, (h * sc).toInt()), true)
-                        if (s2 !== scaled && scaled !== bmp) scaled.recycle()
-                        scaled = s2
-                        longSide = Math.max(scaled.width, scaled.height)
-                    }
-                    val fos = FileOutputStream(out)
-                    scaled.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                    fos.close()
-                    if (out.length() <= 1024 * 1024) break
-                    target = (target * 0.75f).toInt()
-                }
-                val size = out.length()
-                if (size > 1024 * 1024) {
-                    requireActivity().runOnUiThread { toast("图片仍超 1MB，请换小图") }
-                    return@Thread
-                }
-                val uid = runRoot("stat -c %u:%g /data/user/0/com.google.android.gms")?.trim()
-                if (uid == null || !uid.contains(":")) {
-                    requireActivity().runOnUiThread { toast("读取 GMS 属主失败") }
-                    return@Thread
-                }
-                val cmd = "cp '${out.absolutePath}' $GMS_ICON_PATH" +
-                        " && chown $uid $GMS_ICON_PATH" +
-                        " && chmod 644 $GMS_ICON_PATH && echo OK"
-                val r = runRoot(cmd)
-                val ok = r != null && r.contains("OK")
-                requireActivity().runOnUiThread {
-                    toast(if (ok) "✅ 弹窗图标已更新（下次连接生效）" else "写入图标失败，请检查 Root")
-                }
-                if (scaled !== bmp && !scaled.isRecycled) scaled.recycle()
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-            } catch (t: Throwable) {
-                requireActivity().runOnUiThread { toast("图标处理失败: ${t.message}") }
-            }
-        }.start()
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQ_PICK_ICON && resultCode == Activity.RESULT_OK &&
-                data != null && data.data != null) {
-            saveIconFromUri(data.data!!)
-        }
-    }
-
     companion object {
-        private const val REQ_PICK_ICON = 0xE16
-        private const val GMS_ICON_PATH = "/data/user/0/com.google.android.gms/files/moondrop_icon.png"
         private const val SIM_MAC = "AA:BB:CC:DD:EE:FF"
-        private const val SIM_NAME = "Moondrop Golden Ages 2"
     }
 }

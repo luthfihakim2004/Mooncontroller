@@ -32,7 +32,33 @@ object DeviceControlBridge : GaiaBleClient.DeviceControlCallback {
 
     @JvmStatic
     fun setStateListener(l: (() -> Unit)?) { stateListener = l }
-    private fun notifyStateChanged() { bumpVersion(); stateListener?.invoke(); CtrlBus.postDcChanged() }
+
+    /** alpha2.43: DC 状态变化的统一出口：版本号 + 主界面监听 + 常驻通知 */
+    private fun notifyStateChanged() {
+        bumpVersion()
+        stateListener?.invoke()
+        refreshNotif()
+    }
+
+    /** alpha2.43: 上次刷常驻通知的时间（节流：fetchAll 会连续回 4 个包） */
+    @Volatile private var lastNotifMs = 0L
+
+    /**
+     * alpha2.43: 空间音频 / 追踪 / 增益 / LED 任一状态变化后立刻刷新常驻通知。
+     *
+     * 原设计里只有 5s 轮询和 ANC 桥接会刷新通知，所以「连接后探测确认支持空间音频」
+     * 这件事要等到下一轮轮询才反映到通知上，用户看到的是控件迟迟不出现。
+     * 改为事件驱动后，能力一被响应确认就立刻出控件。
+     */
+    private fun refreshNotif() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastNotifMs < 300) return
+        lastNotifMs = now
+        try {
+            val ctx = GaiaBleClient.getInstance().getContext() ?: return
+            NotifCenter.refresh(ctx)
+        } catch (_: Throwable) { }
+    }
 
     @JvmStatic
     fun applyProfile(profile: AncProfileLib.DcProfile) {
@@ -139,9 +165,8 @@ object DeviceControlBridge : GaiaBleClient.DeviceControlCallback {
     @JvmStatic
     fun setTrackingMode(mode: Int) {
         headTracking = mode
-        bumpVersion()
         GaiaBleClient.getInstance().setHeadTracking(mode)
-        stateListener?.invoke()
+        notifyStateChanged()
     }
 
     @JvmStatic
@@ -149,17 +174,15 @@ object DeviceControlBridge : GaiaBleClient.DeviceControlCallback {
         Log.d("DeviceControlBridge", "setGain uiLevel=" + level + " gainCount=" + gainCount + " gainMap=" + gainMap.contentToString())
         if (level !in 0 until gainCount) return
         gainLevel = level
-        bumpVersion()
         GaiaBleClient.getInstance().setGain(uiToDevGain(level))
-        stateListener?.invoke()
+        notifyStateChanged()
     }
 
     @JvmStatic
     fun setLed(state: Int) {
         ledState = state
-        bumpVersion()
         GaiaBleClient.getInstance().setLed(state)
-        stateListener?.invoke()
+        notifyStateChanged()
     }
 
     @JvmStatic
@@ -178,6 +201,5 @@ object DeviceControlBridge : GaiaBleClient.DeviceControlCallback {
     fun reset() {
         spatialState = -1; headTracking = -1; gainLevel = -1; ledState = -1
         stateListener?.invoke()
-        CtrlBus.postDcChanged()
     }
 }

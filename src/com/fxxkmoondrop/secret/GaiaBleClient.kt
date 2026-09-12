@@ -113,7 +113,7 @@ class GaiaBleClient private constructor() {
         probe,
         { readAncMap() },
         { readAncGetMap() },
-        { left, right -> sendBatteryBroadcast(left, right) },
+        { left, right -> onBatteryParsed(left, right) },
         { dcBridge }
     )
 
@@ -141,7 +141,82 @@ class GaiaBleClient private constructor() {
         }
     }
 
+    /**
+     * alpha2.43: 当前 startLeScan 的超时 Runnable。
+     * 旧实现把它写成匿名 lambda，stopScan() 无法取消 —— 上一轮扫描的 8s 超时会掐掉
+     * 新一轮扫描（宽限快速重扫后命中率大增，这个隐患会被放大），故显式持有引用。
+     */
+    private var scanTimeoutRunnable: Runnable? = null
+
+    /** alpha2.43: 首次自扫的「就绪即开扫」重试计数（替代原固定 4.3s 延迟） */
+    private var bringUpTries = 0
+
+    /**
+     * alpha2.43: 应用启动后的首次 LE 自扫引导。
+     * 原逻辑固定 postDelayed(4300) 等蓝牙协议栈就绪，实测大多早已就绪，纯属白等；
+     * 改为「就绪即开扫」——adapter 可用且 scanner 非空就立刻扫，否则每 350ms 重试，
+     * 上限 BRINGUP_MAX_TRIES 次（≈8.4s，仍覆盖原 4.3s 的保守场景）。
+     */
+    private val bringUpScan = object : Runnable {
+        override fun run() {
+            if (connected || scanning) return
+            val ready = try {
+                val adapter = BluetoothAdapter.getDefaultAdapter()
+                adapter != null && adapter.isEnabled && adapter.bluetoothLeScanner != null
+            } catch (_: Throwable) {
+                false
+            }
+            if (ready) {
+                AppLog.i(GaiaConstants.TAG,
+                        "env: built-in BLE self-scan (ready after " + bringUpTries * BRINGUP_RETRY_MS + "ms)")
+                startGenericScan()
+                return
+            }
+            if (bringUpTries >= BRINGUP_MAX_TRIES) {
+                AppLog.w(GaiaConstants.TAG, "bluetooth not ready after " +
+                        bringUpTries * BRINGUP_RETRY_MS + "ms, defer to poll detect")
+                return
+            }
+            bringUpTries++
+            handler.postDelayed(this, BRINGUP_RETRY_MS)
+        }
+    }
+
+    /** alpha2.43: 通用扫描「已命中」标记，保证宽限定时器只挂一次 */
+    private var graceArmed = false
+
+    /**
+     * alpha2.43: 通用扫描宽限连接。
+     * 只要扫到任意一个 Moondrop 命中，就等 GENERIC_SCAN_GRACE_MS 收集候选（可能还有
+     * 已配对 / 信号更好的广播）后立即停扫开连，不再死等满 SCAN_DURATION_MS(8s)。
+     */
+    private val graceConnect = object : Runnable {
+        override fun run() {
+            synchronized(this@GaiaBleClient) {
+                if (!scanning) return
+                Log.d(GaiaConstants.TAG,
+                        "generic scan hit, grace elapsed -> connect now (hits=" + scanHits.size + ")")
+                stopScan()
+                connectFromScanHits()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun armGraceConnect() {
+        if (graceArmed) return
+        graceArmed = true
+        handler.postDelayed(graceConnect, GENERIC_SCAN_GRACE_MS)
+    }
+
     companion object {
+        /** alpha2.43: 首次自扫重试间隔 */
+        private const val BRINGUP_RETRY_MS = 350L
+        /** alpha2.43: 首次自扫最多重试次数（350ms × 24 ≈ 8.4s） */
+        private const val BRINGUP_MAX_TRIES = 24
+        /** alpha2.43: 通用扫描首个命中后的宽限窗口（收集候选用，随后立即开连） */
+        private const val GENERIC_SCAN_GRACE_MS = 1200L
+
         @JvmStatic @Synchronized
         fun getInstance(): GaiaBleClient {
             if (instance == null) instance = GaiaBleClient()
@@ -203,27 +278,13 @@ class GaiaBleClient private constructor() {
     @Synchronized
     fun init(ctx: Context) {
         this.context = ctx.applicationContext
-        registerLeAddrReceiver()
         if (!hasKnownLeAddr()) {
-            handler.postDelayed({
-                Thread({
-                    try {
-                        val rooted = EnvProbe.isRooted()
-                        val hookOk = EnvProbe.isFastPairHookActive(context)
-                        Log.d(GaiaConstants.TAG, "env: root=" + rooted + " module=" + hookOk)
-                        if (hookOk) {
-                            AppLog.i(GaiaConstants.TAG, "env: fastpair hook alive -> app self-scan first, GMS bridge as fallback")
-                            handler.postDelayed({ startGenericScan() }, 800)
-                        } else {
-                            AppLog.i(GaiaConstants.TAG, "env: hook not reachable -> app self-scan fallback")
-                            handler.postDelayed({ startGenericScan() }, 800)
-                        }
-                    } catch (t: Throwable) {
-                        Log.e(GaiaConstants.TAG, "env probe failed, fallback to GMS bridge", t)
-                        requestRemoteScan("boot-no-cache")
-                    }
-                }, "env-probe").start()
-            }, 3500)
+            // 本分支已移除 LSPosed / GMS 桥接：应用内置 BLE 自扫成为 LE 地址发现的唯一路径。
+            // alpha2.43: 原逻辑固定等 4.3s「让蓝牙协议栈就绪」，实测绝大多数情况下协议栈早已可用，
+            // 这段等待直接转化成首连延迟。改为 bringUpScan 就绪即开扫（未就绪每 350ms 重试，上限 ~8.4s）。
+            bringUpTries = 0
+            handler.removeCallbacks(bringUpScan)
+            handler.post(bringUpScan)
         }
     }
 
@@ -242,64 +303,6 @@ class GaiaBleClient private constructor() {
         return false
     }
 
-    private fun requestRemoteScan(reason: String) {
-        val ctx = context ?: return
-        try {
-            val i = Intent(GaiaConstants.ACTION_REQ_LE_SCAN)
-            i.setPackage(GaiaConstants.PKG_GMS)
-            i.putExtra("reason", reason)
-            ctx.sendBroadcast(i)
-            Log.d(GaiaConstants.TAG, "LE scan requested -> GMS side: " + reason)
-            AppLog.i(GaiaConstants.TAG, "LE scan requested -> GMS side: " + reason)
-        } catch (t: Throwable) {
-            Log.e(GaiaConstants.TAG, "requestRemoteScan failed", t)
-        }
-    }
-
-    private var leAddrReceiver: BroadcastReceiver? = null
-    private fun registerLeAddrReceiver() {
-        val ctx = context
-        if (ctx == null || leAddrReceiver != null) return
-        try {
-            leAddrReceiver = object : BroadcastReceiver() {
-                override fun onReceive(c: Context, i: Intent) {
-                    if (i == null) return
-                    val a0 = i.getStringExtra(GaiaConstants.EXTRA_LE_ADDR) ?: return
-                    val a = a0.trim().uppercase()
-                    if (!a.matches(Regex("[0-9A-F]{2}(:[0-9A-F]{2}){5}"))) {
-                        Log.w(GaiaConstants.TAG, "bad LE addr from broadcast: " + a)
-                        return
-                    }
-                    Log.d(GaiaConstants.TAG, "LE addr from FastPairHook: " + a)
-                    cachedLeAddress = a
-                    saveLeAddrFile(a)
-                    try {
-                        context?.getSharedPreferences("cfg", 0)
-                                ?.edit()?.putString("gaia_le_addr", a)?.commit()
-                    } catch (_: Throwable) { }
-                    if (!connected) {
-                        candidates = arrayOf(a)
-                        candidateIdx = 0
-                        attemptCount = 0
-                        connect(context!!, a)
-                    } else if (!a.equals(deviceAddress, ignoreCase = true)) {
-                        Log.d(GaiaConstants.TAG, "le addr changed while connected: " + a + " (kept current)")
-                    }
-                }
-            }
-            val f = IntentFilter(GaiaConstants.ACTION_LE_ADDR_FOUND)
-            if (Build.VERSION.SDK_INT >= 33) {
-                ctx.registerReceiver(leAddrReceiver, f, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("DEPRECATION")
-                ctx.registerReceiver(leAddrReceiver, f)
-            }
-            Log.d(GaiaConstants.TAG, "le addr receiver registered")
-        } catch (t: Throwable) {
-            Log.e(GaiaConstants.TAG, "registerLeAddrReceiver failed", t)
-        }
-    }
-
     @Synchronized
     fun isConnected(): Boolean = simConnected || (connected && (gatt != null || useRfcomm))
 
@@ -311,7 +314,6 @@ class GaiaBleClient private constructor() {
         AppLog.i(GaiaConstants.TAG, "connect() addr=" + address + " cachedLe=" + cachedLeAddress)
         simConnected = false
         if (context == null) context = ctx.applicationContext
-        registerLeAddrReceiver()
         if (cachedLeAddress == null && context != null) {
             try {
                 val fd = context!!.filesDir
@@ -542,11 +544,14 @@ class GaiaBleClient private constructor() {
             }
             scanning = true
             leScanner!!.startScan(null, settings, scanCallback)
-            handler.postDelayed({
-                if (!scanning) return@postDelayed
+            // alpha2.43: 显式持有超时 Runnable，stopScan() 才能取消掉，避免旧超时掐掉新一轮扫描
+            val to = Runnable {
+                if (!scanning) return@Runnable
                 stopScan()
                 onScanDone()
-            }, timeoutMs)
+            }
+            scanTimeoutRunnable = to
+            handler.postDelayed(to, timeoutMs)
             return true
         } catch (e: SecurityException) {
             Log.e(GaiaConstants.TAG, "scan permission denied", e)
@@ -597,6 +602,8 @@ class GaiaBleClient private constructor() {
     @Synchronized
     private fun startGenericScan() {
         scanHits.clear()
+        graceArmed = false
+        handler.removeCallbacks(graceConnect)
         val ok = startLeScan(
                 matcher = { n, addr, result ->
                     var hit = false
@@ -607,6 +614,8 @@ class GaiaBleClient private constructor() {
                     }
                     if (hit) {
                         Log.d(GaiaConstants.TAG, "generic scan hit: " + addr + " name=" + n + " rssi=" + result.rssi)
+                        // alpha2.43: 一命中就开始宽限倒计时，到点立刻开连（不必等满 8s 超时）
+                        armGraceConnect()
                     }
                     hit
                 },
@@ -625,7 +634,6 @@ class GaiaBleClient private constructor() {
     private fun connectFromScanHits() {
         if (scanHits.isEmpty()) {
             retryConnect()
-            requestRemoteScan("scan-miss")
             return
         }
         val sorted = ArrayList(scanHits)
@@ -666,6 +674,11 @@ class GaiaBleClient private constructor() {
     @Synchronized
     private fun stopScan() {
         handler.removeCallbacks(scanTimeout)
+        // alpha2.43: 同时取消本轮扫描的超时与宽限连接，防止旧回调掐掉新一轮扫描
+        scanTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        scanTimeoutRunnable = null
+        handler.removeCallbacks(graceConnect)
+        graceArmed = false
         if (scanning && leScanner != null) {
             try { scanCallback?.let { leScanner!!.stopScan(it) } } catch (_: Exception) { }
         }
@@ -884,7 +897,6 @@ class GaiaBleClient private constructor() {
                         if (connected) fetchBatteryLevels()
                         if (connected) {
                             try { AncBridge.fetchAncMode() } catch (_: Exception) {}
-                            try { AncBridge.sendAncStatus(probe.status()) } catch (_: Exception) {}
                             try { DeviceControlBridge.applyProfile(AncProfileLib.resolveDc(connectedDeviceName)); DeviceControlBridge.fetchAll() } catch (_: Exception) {}
                         }
                     }, 1200)
@@ -1105,19 +1117,10 @@ class GaiaBleClient private constructor() {
     }
 
     /** alpha2.27: broadcast battery update to GMS process */
-    private fun sendBatteryBroadcast(left: Int, right: Int) {
-        val addr = deviceAddress
-        val actualLeft = if (left >= 0) left else BatteryStore.getGaiaLeft(addr)
-        val actualRight = if (right >= 0) right else BatteryStore.getGaiaRight(addr)
-        try {
-            val ctx = context ?: return
-            val i = android.content.Intent(com.fxxkmoondrop.secret.hook.FastPairHookEntry.ACTION_BATTERY_UPDATE)
-            i.putExtra("left", actualLeft)
-            i.putExtra("right", actualRight)
-            i.setPackage(com.fxxkmoondrop.secret.hook.FastPairHookEntry.PKG_GMS)
-            ctx.sendBroadcast(i)
-            Log.d(GaiaConstants.TAG, "battery broadcast -> GMS: l=" + actualLeft + " r=" + actualRight)
-        } catch (_: Throwable) { }
+    private fun onBatteryParsed(left: Int, right: Int) {
+        // 本分支已移除 LSPosed / GMS 弹窗形态：原先这里是把电量广播给 GMS 进程刷新弹窗，
+        // 现在唯一需要同步的外部展示面是常驻通知，交给 NotifCenter 重绘即可。
+        NotifCenter.refresh(context)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -1299,7 +1302,6 @@ class GaiaBleClient private constructor() {
                     if (connected && gatt != null) fetchBatteryLevels()
                     if (connected && gatt != null) {
                         try { AncBridge.fetchAncMode() } catch (_: Exception) { }
-                        try { AncBridge.sendAncStatus(probe.status()) } catch (_: Exception) { }
                         try { setDcBridge(DeviceControlBridge); DeviceControlBridge.applyProfile(AncProfileLib.resolveDc(connectedDeviceName)); DeviceControlBridge.fetchAll() } catch (_: Exception) { }
                     }
                 }, 1200)

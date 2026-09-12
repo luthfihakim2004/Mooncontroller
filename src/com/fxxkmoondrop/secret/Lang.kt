@@ -5,12 +5,12 @@ import android.content.SharedPreferences
 import java.util.Locale
 
 /**
- * alpha2.38.10: 显示层中英文切换。
+ * 显示层中英文切换。
  *
  * 语言偏好存在 "cfg" SharedPreferences 的 "lang" 键：0=跟随系统(auto) 1=中文 2=English。
- * 显示文字统一走 [t]/[t3] 取当前语言；弹窗(注入 GMS 进程)通过 PrefsProvider 跨进程读 lang。
+ * 显示文字统一走 [t]/[tf] 取当前语言；常驻通知在渲染前会先 [refresh]。
  *
- * 仅翻"显示文字"，不改任何蓝牙/ANC/图标/逻辑；GMS 原生按钮(确定/关闭)不动。
+ * 仅翻"显示文字"，不改任何蓝牙/ANC/图标/逻辑。
  */
 object Lang {
 

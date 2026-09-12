@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 常驻通知配色（浅色）。深色覆盖见 values-night/colors_notif.xml -->
+<resources>
+    <!-- 正文 / 次要文字 -->
+    <color name="notif_text">#DE000000</color>
+    <color name="notif_text_dim">#99000000</color>
+    <!-- 模式按钮：普通态底色 / 选中态底色 -->
+    <color name="notif_btn_bg">#12000000</color>
+    <color name="notif_btn_bg_on">#1F6750A4</color>
+    <!-- 强调色（选中态文字与描边） -->
+    <color name="notif_accent">#FF6750A4</color>
+    <!-- 图标颜色 -->
+    <color name="notif_icon">#DE000000</color>
+    <color name="notif_icon_on">#FF6750A4</color>
+</resources>

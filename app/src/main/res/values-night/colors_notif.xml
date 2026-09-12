@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 常驻通知配色（深色，系统深色模式下自动生效） -->
+<resources>
+    <color name="notif_text">#E6FFFFFF</color>
+    <color name="notif_text_dim">#99FFFFFF</color>
+    <color name="notif_btn_bg">#1AFFFFFF</color>
+    <color name="notif_btn_bg_on">#33D0BCFF</color>
+    <color name="notif_accent">#FFD0BCFF</color>
+    <color name="notif_icon">#E6FFFFFF</color>
+    <color name="notif_icon_on">#FFD0BCFF</color>
+</resources>

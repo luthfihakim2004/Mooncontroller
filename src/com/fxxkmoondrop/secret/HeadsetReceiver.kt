@@ -9,56 +9,24 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 
+/**
+ * 系统蓝牙事件接收器（HeadsetDetectService 运行期注册）。
+ *
+ * 职责已按「移除 LSPosed / 移除弹窗」后的形态收敛为三件事：
+ *   1. ACL / A2DP / HFP 连接 → 拉起后台监听服务，并刷新常驻通知
+ *   2. ACL / A2DP / HFP 断开 → 清 HeadsetGate 的 MAC 缓存，收起常驻通知
+ *   3. 系统电量广播 → 写入 BatteryStore，刷新常驻通知
+ *
+ * 不再有任何 FASTPAIR_* / GMS 弹窗相关分支。
+ */
 @Suppress("DEPRECATION")
 class HeadsetReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent?) {
         if (i == null || i.action == null) return
         val action = i.action
         Log.i(TAG, "BR: $action")
-        // alpha1.21: 静态 receiver 可能拉起进程（应用未运行时），确保广播通道 Context 可用
+        // 静态 receiver 可能拉起进程（应用未运行时），确保广播通道 Context 可用
         AncBridge.bind(c)
-
-        // alpha1.15: FastPair 弹窗里的三模式按钮回调
-        if (ACTION_FP_MODE == action) {
-            val mode = i.getIntExtra(EXTRA_FP_MODE, -1)
-            if (mode in 0..5) {
-                AncBridge.setAncMode(mode)
-                Log.i(TAG, "fastpair mode change -> $mode")
-            }
-            return
-        }
-
-        // alpha1.20: GMS 弹窗请求当前降噪模式 -> 回发 MODE_STATE（驱动弹窗按钮高亮）
-        // alpha2.22: 一并回发 ANC 能力状态，驱动弹窗降噪按钮三态
-        if (AncBridge.ACTION_FP_MODE_REQUEST == action) {
-            AncBridge.sendModeState()
-            AncBridge.sendAncStatus(GaiaBleClient.getInstance().ancCapabilityStatus())
-            Log.i(TAG, "fastpair mode request -> answered")
-            return
-        }
-
-        // alpha2.7: GMS 连接弹窗关闭 -> 若处于模拟连接状态则自动恢复（真实连接不受影响）
-        if (ACTION_FP_SHEET_CLOSED == action) {
-            // alpha2.41.5: 弹窗关闭后取消排队中的连接弹窗——用户已关闭弹窗，
-            // 之后 GAIA 就绪/超时不再触发第二次弹窗（用户可选等待弹窗变可控制，或关闭后在 App 操作）。
-            // alpha2.41.6: 用户关闭弹窗后登记设备，本连接断开前不再自动重弹（防止 GAIA 就绪后二次弹窗）
-            val closedName = i.getStringExtra("device_name")
-            val closedAddr = i.getStringExtra("android.bluetooth.device.extra.ADDRESS")
-            PopupGate.markUserClosed(closedAddr, closedName)
-            if (GaiaBleClient.isSimConnected()) {
-                GaiaBleClient.setSimConnected(false)
-                BatteryStore.clearGaia("AA:BB:CC:DD:EE:FF")
-                PopupGate.clear("AA:BB:CC:DD:EE:FF", "Moondrop Golden Ages 2")
-                // alpha2.4: 通知主界面刷新（电量行/GAIA/耳机连接同步复原）
-                try {
-                    val bi = Intent("com.fxxkmoondrop.secret.STATE_UPDATED")
-                    bi.setPackage("com.fxxkmoondrop.secret")
-                    c.sendBroadcast(bi)
-                } catch (_: Exception) { }
-                Log.i(TAG, "sim state restored after popup closed")
-            }
-            return
-        }
 
         val dev = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
         var name = dev?.name
@@ -72,20 +40,13 @@ class HeadsetReceiver : BroadcastReceiver() {
             if (address != null && level >= 0) {
                 BatteryStore.set(address, level)
                 Log.i(TAG, "battery $name ($address) = $level%")
-                // alpha2.27: 同步刷新 GMS 弹窗电量显示
-                try {
-                    val bi = Intent(com.fxxkmoondrop.secret.hook.FastPairHookEntry.ACTION_BATTERY_UPDATE)
-                    bi.putExtra("sys", level)
-                    bi.setPackage(com.fxxkmoondrop.secret.hook.FastPairHookEntry.PKG_GMS)
-                    c.sendBroadcast(bi)
-                } catch (_: Throwable) { }
+                NotifCenter.refresh(c)
             }
             return
         }
 
         var connected = false
         var disconnected = false
-
         when {
             BluetoothDevice.ACTION_ACL_CONNECTED == action -> connected = true
             BluetoothDevice.ACTION_ACL_DISCONNECTED == action -> disconnected = true
@@ -102,24 +63,25 @@ class HeadsetReceiver : BroadcastReceiver() {
         Log.i(TAG, "device: $name ($address) connected=$connected disconnected=$disconnected")
 
         if (connected && DeviceMatcher.isMoondrop(name)) {
-            PopupGate.tryShowConnectedDeferred(c, address, name)
-        } else if (disconnected) {
-            if (DeviceMatcher.isMoondrop(name)) {
-                // alpha1.40: 系统层断开（ACL/A2DP/HFP）立即清 HeadsetGate MAC 缓存，
-                // 主界面降噪面板/模拟区随真实状态刷新（GATT 断开由 GaiaBleClient 负责）
-                HeadsetGate.clearConnectedMac(c)
-                // 断开标记保留在 PopupGate 里防重复弹窗（连接时会自动清除）
-                PopupGate.tryShowDisconnected(c, address, name)
+            // 连接事件是「非 root 保活」的第二个入口（第一个是开机自启）。
+            // 后台启动服务在 Android 8+ 受限，失败不影响已有实例继续跑，故静默兜底。
+            try {
+                // alpha2.43: 带上 EXTRA_KICK，服务收到后立即探测一轮，省下最多 5s 的轮询空等
+                c.startService(Intent(c, HeadsetDetectService::class.java)
+                        .putExtra(HeadsetDetectService.EXTRA_KICK, true))
+            } catch (e: Exception) {
+                Log.w(TAG, "startService on connect failed: $e")
             }
+            NotifCenter.refresh(c)
+        } else if (disconnected && DeviceMatcher.isMoondrop(name)) {
+            // 系统层断开（ACL/A2DP/HFP）立即清 HeadsetGate MAC 缓存，
+            // 主界面降噪面板/模拟区随真实状态刷新（GATT 断开由 GaiaBleClient 负责）
+            HeadsetGate.clearConnectedMac(c)
+            NotifCenter.refresh(c)
         }
     }
 
     companion object {
         private const val TAG = "MoondropHeadset"
-
-        // alpha1.15: FastPair 弹窗三模式按钮 -> GAIA 降噪控制
-        private const val ACTION_FP_MODE = "com.fxxkmoondrop.secret.FASTPAIR_MODE_CHANGED"
-        private const val ACTION_FP_SHEET_CLOSED = "com.fxxkmoondrop.secret.FASTPAIR_SHEET_CLOSED"
-        private const val EXTRA_FP_MODE = "mode"
     }
 }

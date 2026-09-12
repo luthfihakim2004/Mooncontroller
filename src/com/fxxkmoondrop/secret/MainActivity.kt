@@ -14,11 +14,12 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentTransaction
 
 /**
- * alpha2.12: 官方单 Activity 架构 —— 三页 Fragment 切换，底部导航常驻（M3 官方 fade 仅作用于内容区）。
+ * 官方单 Activity 架构 —— 两页 Fragment 切换（概览 / 设置），底部导航常驻（M3 官方 fade 仅作用于内容区）。
+ * 「关于」页已按需求移除，相关入口一并清理。
  */
 class MainActivity : FragmentActivity() {
 
-    private var curTab = 1 // 1=概览 2=设置 3=关于
+    private var curTab = 1 // 1=概览 2=设置
     // 固定 container id：recreate 后 FragmentManager 按保存的 containerId 恢复 fragment；
     // 若用 View.generateViewId() 每次重建 ID 都变，恢复时找不到容器导致页面消失
     private val containerId = 0x00F0F1
@@ -68,7 +69,6 @@ class MainActivity : FragmentActivity() {
         curTab = id
         val f: Fragment = when (id) {
             2 -> SettingsFragment()
-            3 -> AboutFragment()
             else -> OverviewFragment()
         }
         val ft: FragmentTransaction = supportFragmentManager.beginTransaction()

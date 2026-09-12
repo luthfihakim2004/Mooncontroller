@@ -270,12 +270,12 @@ class M3Ui {
             return b
         }
 
-        /** 底部导航选中 tab：1=概览 / 2=设置 / 3=关于 */
+        /** 底部导航选中 tab：1=概览 / 2=设置 */
         fun interface OnNavTab {
             fun onTab(id: Int)
         }
 
-        /** M3 底部导航：官方 BottomNavigationView（LSPosed 同款 pill 指示器 + 动态色） */
+        /** M3 底部导航：官方 BottomNavigationView（pill 指示器 + 动态色） */
         @JvmStatic
         fun navBar(act: Activity, pal: ThemeUtil.Palette, selectedTab: Int,
                    onTab: OnNavTab): BottomNavigationView {
@@ -285,7 +285,6 @@ class M3Ui {
             val nm = nav.menu
             nm.add(0, 1, 0, Lang.t("概览", "Overview")).setIcon(R.drawable.ic_home)
             nm.add(0, 2, 0, Lang.t("设置", "Settings")).setIcon(R.drawable.ic_settings)
-            nm.add(0, 3, 0, Lang.t("关于", "About")).setIcon(R.drawable.ic_info)
             nav.selectedItemId = selectedTab
             val navTint = ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
@@ -313,24 +312,6 @@ class M3Ui {
         fun finishPage(act: Activity) {
             act.finish()
             act.overridePendingTransition(R.anim.m3_fade_in, R.anim.m3_fade_out)
-        }
-
-        /** 前进跳转并关闭当前页（兼容：旧 SettingsActivity/AboutActivity 保留使用） */
-        @JvmStatic
-        fun goPage(act: Activity, cls: Class<*>) {
-            act.startActivity(Intent(act, cls))
-            act.overridePendingTransition(R.anim.m3_fade_in, R.anim.m3_fade_out)
-            act.finish()
-        }
-
-        /** 页面内容入场动画（兼容：旧整页 Activity 使用） */
-        @JvmStatic
-        fun contentEnter(act: Activity, content: View) {
-            content.alpha = 0f
-            content.translationY = dp(act, 8).toFloat()
-            content.animate().alpha(1f).translationY(0f).setDuration(200)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .start()
         }
 
         // ── 官方设置页组件：分区标题 / 分组卡片 / 图标容器列表行 ──
