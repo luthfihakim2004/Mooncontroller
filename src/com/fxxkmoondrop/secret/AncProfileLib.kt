@@ -165,6 +165,17 @@ object AncProfileLib {
         return DEFAULT_DC
     }
 
+    /**
+     * alpha2.49: 该档案是否只是「型号未命中」的保守默认值。
+     *
+     * 调用方（如主界面 DC 卡片）据此决定**是否回退到 GAIA 能力探测** ——
+     * 这正是本文件 [DcProfile] 文档所承诺的「档案未命中时回退到
+     * CapabilityProbe.hasFeature」，此前只是没有落地。
+     *
+     * 用引用相等判断：`resolveDc` 未命中时返回的就是 [DEFAULT_DC] 这个单例。
+     */
+    fun isUnknownDc(p: DcProfile): Boolean = p === DEFAULT_DC
+
     /** 是否为 Moondrop 设备：设备名含 "MOONDROP"，或命中任一已知 DC 型号档案。用于限定蓝牙详情页面板注入。 */
     fun isMoondrop(deviceName: String?): Boolean {
         val n = deviceName?.uppercase()?.trim() ?: return false

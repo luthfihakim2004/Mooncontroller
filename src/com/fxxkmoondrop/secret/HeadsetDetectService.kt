@@ -361,6 +361,8 @@ class HeadsetDetectService : Service() {
     }
 
     private var lastGaiaFetchMs = 0L
+    /** alpha2.49: 「gaia link busy」日志节流时刻（原来每轮×每个地址各打一次，会淹掉真正有用的记录）。 */
+    private var lastLinkBusyLogMs = 0L
 
     private val gaiaCallback = object : GaiaBleClient.Callback {
         override fun onConnected(address: String) {
@@ -566,7 +568,13 @@ class HeadsetDetectService : Service() {
                 // 会 disconnectInternal() 把刚连上的 GATT 拆掉（实测 10s 一次的 status=19）。
                 val gaia = GaiaBleClient.getInstance()
                 if (gaia.isLinkBusyFor(addr)) {
-                    AppLog.i(TAG, "gaia link busy (" + gaia.deviceAddress + "), skip reconnect (" + addr + ")")
+                    // alpha2.49: 这条原先每轮 POLL_MS(5s) × 每个地址（正常 2 个）各打一次 ——
+                    // 22 分钟的日志就能刷出 500+ 行，把真正有用的记录全淹了。改为 60s 节流一次。
+                    val busyNow = System.currentTimeMillis()
+                    if (busyNow - lastLinkBusyLogMs > 60000) {
+                        lastLinkBusyLogMs = busyNow
+                        AppLog.i(TAG, "gaia link busy (" + gaia.deviceAddress + "), skip reconnect (" + addr + ")")
+                    }
                     continue
                 }
                 // alpha1.0: 直连 GAIA BLE 读左右耳电量 / ANC（不再依赖官方 App）

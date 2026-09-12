@@ -501,6 +501,14 @@ class OverviewFragment : Fragment() {
         val devName = if (connected) gaia.getConnectedDeviceName() else null
         val profile = AncProfileLib.resolveDc(devName)
 
+        // alpha2.49: 型号档案未命中时回退到 GAIA 能力探测（DcProfile 文档承诺的行为，
+        // 此前只是没落地）。设备名在部分 ROM 上会解析不到，一旦落空档案全是 false，
+        // 空间音频 / 增益控件就整块消失；改用真实回包驱动的能力探测兜底就不会。
+        val profileUnknown = AncProfileLib.isUnknownDc(profile)
+        val capSpatial = profileUnknown && connected && (try { gaia.hasSpatialSupport() } catch (e: Exception) { false })
+        val capGain = profileUnknown && connected && (try { gaia.hasGainSupport() } catch (e: Exception) { false })
+        val capLed = profileUnknown && connected && (try { gaia.hasLedSupport() } catch (e: Exception) { false })
+
         val spatialOn = DeviceControlBridge.isSpatialOn()
         val sMode = DeviceControlBridge.spatialUiMode()
         val gLevel = DeviceControlBridge.getGainLevel()
@@ -511,13 +519,16 @@ class OverviewFragment : Fragment() {
         val trackingRow = card.findViewWithTag<LinearLayout>("dc_tracking_row")
         val gainRow = card.findViewWithTag<LinearLayout>("dc_gain_row")
         val ledRow = card.findViewWithTag<LinearLayout>("dc_led_row")
-        spatialRow?.visibility = if (connected && profile.hasSpatial) View.VISIBLE else View.GONE
-        trackingRow?.visibility = if (connected && profile.hasSpatial) View.VISIBLE else View.GONE
-        gainRow?.visibility = if (connected && profile.hasGain) View.VISIBLE else View.GONE
-        ledRow?.visibility = if (connected && profile.hasLed) View.VISIBLE else View.GONE
+        val hasSpatial = profile.hasSpatial || capSpatial
+        val hasGain = profile.hasGain || capGain
+        val hasLed = profile.hasLed || capLed
+        spatialRow?.visibility = if (connected && hasSpatial) View.VISIBLE else View.GONE
+        trackingRow?.visibility = if (connected && hasSpatial) View.VISIBLE else View.GONE
+        gainRow?.visibility = if (connected && hasGain) View.VISIBLE else View.GONE
+        ledRow?.visibility = if (connected && hasLed) View.VISIBLE else View.GONE
 
         // alpha2.38.8: 未连接或无 DC 功能时隐藏整个卡片，避免空背景残留
-        val anyDcVisible = connected && (profile.hasSpatial || profile.hasGain || profile.hasLed)
+        val anyDcVisible = connected && (hasSpatial || hasGain || hasLed)
         card.visibility = if (anyDcVisible) View.VISIBLE else View.GONE
 
         val spSwitch = card.findViewWithTag<com.google.android.material.materialswitch.MaterialSwitch>("dc_spatial_switch")

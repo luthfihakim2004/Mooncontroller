@@ -84,6 +84,13 @@ class GaiaBleClient private constructor() {
     var deviceAddress: String? = null
     @Volatile private var connectedDeviceName: String? = null
     private var connected = false
+    /** alpha2.49: 本次 GAIA 链路建立时刻，用于在断开时输出存活时长（区分「刚连上就被拆」与「跑了很久才掉」）。 */
+    private var linkedSince = 0L
+
+    /** alpha2.50: 下行请求去重表 —— key="feature:cmd:payload"，value=上次真正发出的时刻。 */
+    private val lastTxAtByKey = HashMap<String, Long>()
+    /** alpha2.50: 去重窗口；见 writeCommand() 注释。 */
+    private val DUP_TX_WINDOW_MS = 1000L
     // alpha2.38.9: RFCOMM/SPP transport (for Classic BT devices like Pudding)
     @Volatile private var useRfcomm = false
     private var rfcommTransport: GaiaRfcommTransport? = null
@@ -137,7 +144,9 @@ class GaiaBleClient private constructor() {
     private val scanTimeout = object : Runnable {
         override fun run() {
             stopScan()
-            Log.w(GaiaConstants.TAG, "scan timeout, fallback to original address")
+            // alpha2.50: 连接超时也落 AppLog（原来只写 Logcat，真机包里等于没有）
+            val m = "recover: scan timeout, fallback to original address"
+            Log.w(GaiaConstants.TAG, m); AppLog.w(GaiaConstants.TAG, m)
             retryConnect()
         }
     }
@@ -313,6 +322,9 @@ class GaiaBleClient private constructor() {
         @JvmField @Volatile var cachedLeAddress: String? = null
         @JvmField @Volatile var cachedLeName: String? = null
         @JvmField @Volatile var simConnected = false
+
+        /** alpha2.49: SP 里按「设备族」（地址前 12 位）记住的设备名，键前缀 */
+        private const val DEV_NAME_PREFIX = "dev_name_"
     }
 
     private fun transportFor(d: BluetoothDevice): Int {
@@ -423,11 +435,15 @@ class GaiaBleClient private constructor() {
             val pendingLimit = if (leAddrVerified) GaiaConstants.GATT_PENDING_TIMEOUT_MS
                                else GaiaConstants.GATT_PENDING_TIMEOUT_UNVERIFIED_MS
             if (gattPendingSince > 0 && System.currentTimeMillis() - gattPendingSince > pendingLimit) {
-                Log.w(GaiaConstants.TAG, "gatt pending timeout on " + address + ", advance candidate")
+                // alpha2.50: 连接挂起超时是「重连卡住」的主路径，必须落 AppLog
+                val pm = "recover: gatt pending timeout on " + address + " (limit=" + pendingLimit +
+                        "ms verified=" + leAddrVerified + "), advance candidate"
+                Log.w(GaiaConstants.TAG, pm); AppLog.w(GaiaConstants.TAG, pm)
                 attemptCount++
                 val candNow = candidates
                 if (candNow == null || candNow.size <= 1 || attemptCount >= candNow.size * 2) {
-                    Log.w(GaiaConstants.TAG, "all candidates failed, start generic moondrop scan")
+                    val gm = "recover: all candidates failed, start generic moondrop scan"
+                    Log.w(GaiaConstants.TAG, gm); AppLog.w(GaiaConstants.TAG, gm)
                     clearCachedLe()
                     candidates = null
                     candidateIdx = 0
@@ -1019,6 +1035,7 @@ class GaiaBleClient private constructor() {
 
     fun setGain(level: Int) {
         if (simConnected) { dcBridge?.onGainResult(level); return }
+        AppLog.i(GaiaConstants.TAG, "DC SET gain=" + level + " linked=" + connected)
         writeCommand(GaiaConstants.FEATURE_DAC_GAIN, GaiaConstants.CMD_DAC_SET_GAIN, byteArrayOf(level.toByte()))
     }
 
@@ -1029,6 +1046,7 @@ class GaiaBleClient private constructor() {
 
     fun setLed(state: Int) {
         if (simConnected) { dcBridge?.onLedResult(state); return }
+        AppLog.i(GaiaConstants.TAG, "DC SET led=" + state + " linked=" + connected)
         writeCommand(GaiaConstants.FEATURE_LED, GaiaConstants.CMD_LED_SET_STATE, byteArrayOf(state.toByte()))
     }
 
@@ -1039,6 +1057,10 @@ class GaiaBleClient private constructor() {
 
     fun setSpatial(state: Int) {
         if (simConnected) { dcBridge?.onSpatialResult(state); return }
+        // alpha2.49: 用户动作 + 当时链路状态一起落 AppLog —— 排查「调空间音频即断连」时
+        // 必须能看出「点了哪个开关 / 链路当时是否健在」。
+        AppLog.i(GaiaConstants.TAG, "DC SET spatial=" + state + " linked=" + connected +
+                " addr=" + deviceAddress)
         writeCommand(GaiaConstants.FEATURE_SPATIAL_AUDIO, GaiaConstants.CMD_SPATIAL_SET_STATE, byteArrayOf(state.toByte()))
     }
 
@@ -1049,6 +1071,8 @@ class GaiaBleClient private constructor() {
 
     fun setHeadTracking(state: Int) {
         if (simConnected) { dcBridge?.onHeadTrackingResult(state); return }
+        AppLog.i(GaiaConstants.TAG, "DC SET headTracking=" + state + " linked=" + connected +
+                " addr=" + deviceAddress)
         writeCommand(GaiaConstants.FEATURE_SPATIAL_AUDIO, GaiaConstants.CMD_SPATIAL_SET_HEAD_TRACKING, byteArrayOf(state.toByte()))
     }
 
@@ -1077,19 +1101,52 @@ class GaiaBleClient private constructor() {
 
     private fun readAncMap(): IntArray {
         val sp = context?.getSharedPreferences("cfg", 0)
+        // alpha2.49: 型号档案映射（忽略用户自定义）—— 它才是「用户没改过的格子」的正确回退基准。
+        // 原来这里回退的是名义默认映射 DEFAULT_MAP，于是只要用户在设置页改了任意一格，
+        // 其余三格就被静默改写成名义顺序 —— GA2/太空漫游2 上恰好表现为「透传/抗风互换」。
+        val profileMap = AncProfileLib.resolve(connectedDeviceName, null)
+        healStaleCustomAncMap(sp, profileMap)
         val custom: IntArray? = if ((sp?.getInt("anc_map_custom", 0) ?: 0) == 1) {
             val m = IntArray(4)
             for (i in 0..3) {
-                val v = sp?.getInt("anc_map_" + i, AncProfileLib.DEFAULT_MAP[i]) ?: AncProfileLib.DEFAULT_MAP[i]
-                m[i] = if (v in 0..5) v else AncProfileLib.DEFAULT_MAP[i]
+                val v = sp?.getInt("anc_map_" + i, profileMap[i]) ?: profileMap[i]
+                m[i] = if (v in 0..5) v else profileMap[i]
             }
             m
         } else null
-        val map = AncProfileLib.resolve(connectedDeviceName, custom)
+        val map = custom ?: profileMap
         val src = if (custom != null) "custom" else if (AncProfileLib.matchedProfileName(connectedDeviceName) != "默认") "profile" else "default"
         AppLog.d(GaiaConstants.TAG, "ancSetMap src=" + src + " map=" + map.contentToString() +
                 " profile=" + AncProfileLib.matchedProfileName(connectedDeviceName))
         return if (map.any { it !in 0..5 }) AncProfileLib.DEFAULT_MAP else map
+    }
+
+    /**
+     * alpha2.49 一次性修复：旧版本的自定义映射里，「用户从未输入过的格子」回退的是名义默认
+     * 映射（DEFAULT_MAP）而不是型号档案，于是 GA2 上凭空出现「透传↔抗风互换」——用户在设置页
+     * 只碰了两格（real 实测 anc_map_2=3 / anc_map_3=4），另外两格被隐式写成了名义顺序。
+     *
+     * 特征签名：重建出的自定义映射恰好 == DEFAULT_MAP，而当前型号档案 != DEFAULT_MAP。
+     * 这种组合只可能是该缺陷的产物（在 GA2 上真心想要名义顺序本身就是错的），清掉交回档案。
+     * 仅在设备名已知（档案可信）时执行，且只跑一次（anc_map_migrated_v3）。
+     */
+    private fun healStaleCustomAncMap(sp: android.content.SharedPreferences?, profileMap: IntArray) {
+        if (sp == null) return
+        if (connectedDeviceName.isNullOrEmpty()) return
+        if (sp.getInt("anc_map_migrated_v3", 0) == 1) return
+        val ed = sp.edit().putInt("anc_map_migrated_v3", 1)
+        if (sp.getInt("anc_map_custom", 0) != 1) { ed.commit(); return }
+        val rebuilt = IntArray(4) { sp.getInt("anc_map_" + it, AncProfileLib.DEFAULT_MAP[it]) }
+        val artifact = rebuilt.contentEquals(AncProfileLib.DEFAULT_MAP) &&
+                !profileMap.contentEquals(AncProfileLib.DEFAULT_MAP)
+        if (artifact) {
+            for (i in 0..3) ed.remove("anc_map_" + i)
+            ed.remove("anc_map_custom")
+            AppLog.w(GaiaConstants.TAG, "ancMap: 清除旧版部分自定义残留 " + rebuilt.contentToString() +
+                    " -> 型号档案 " + profileMap.contentToString() +
+                    " (profile=" + AncProfileLib.matchedProfileName(connectedDeviceName) + ")")
+        }
+        ed.commit()
     }
 
     private fun readAncGetMap(): IntArray? {
@@ -1104,7 +1161,100 @@ class GaiaBleClient private constructor() {
     }
 
     fun getEffectiveAncMap(): IntArray = readAncMap()
-    fun getConnectedDeviceName(): String? = connectedDeviceName
+
+    /**
+     * alpha2.49: 当前连接的设备名。
+     *
+     * 这个名字是 **ANC 型号档案与 DC（空间音频/增益/LED）型号档案的唯一输入**：
+     * 为空或不匹配 ⇒ `AncProfileLib` 静默退化成默认档案 ⇒
+     *   ① ANC 设备码用默认顺序（GA2 的透传/抗风会错位）
+     *   ② 主界面空间音频 / 增益控件整块消失
+     *
+     * 上游靠注入 GMS 的 FastPairHook 把耳机名推进应用；本分支移除 Hook 后只剩
+     * `g.device.name` 一条来源，而它在部分 ROM 上对 LE 设备返回 null。
+     * 所以这里做**惰性自愈**：取不到就按可信度依次兜底，解析到就缓存下来。
+     */
+    fun getConnectedDeviceName(): String? {
+        val cur = connectedDeviceName
+        if (!cur.isNullOrEmpty()) return cur
+        val fixed = resolveConnectedName()
+        if (!fixed.isNullOrEmpty()) {
+            connectedDeviceName = fixed
+            rememberDeviceName(fixed)
+            val msg = "connected name repaired -> " + fixed + " (addr=" + deviceAddress + ")"
+            Log.i(GaiaConstants.TAG, msg)
+            AppLog.i(GaiaConstants.TAG, msg)
+        }
+        return connectedDeviceName
+    }
+
+    /**
+     * alpha2.49: 尽力解析当前连接的设备名，按可信度依次尝试。
+     *
+     * 全程用 [sameFamily] 而非完整地址比较 —— 同一副耳机在系统里同时存在 BR/EDR 与 LE
+     * 两个地址（前三段相同），比对全等会漏掉另一条地址上的信息。
+     */
+    @Synchronized
+    private fun resolveConnectedName(): String? {
+        val addr = deviceAddress
+
+        // 1) 系统的设备名（配对表 / 缓存），失败时 getRemoteDevice 会抛异常
+        try {
+            if (!addr.isNullOrEmpty()) {
+                val n = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(addr)?.name
+                if (!n.isNullOrEmpty()) return n
+            }
+        } catch (_: Throwable) { }
+
+        // 2) 扫描缓存（按设备族匹配）
+        for (hit in scanHits) {
+            if (addr.isNullOrEmpty() || sameFamily(hit.device.address, addr)) {
+                val n = hit.scanRecord?.deviceName
+                        ?: runCatching { hit.device.name }.getOrNull()
+                if (!n.isNullOrEmpty()) return n
+            }
+        }
+
+        // 3) LE 缓存名
+        cachedLeName?.let { if (it.isNotEmpty()) return it }
+
+        // 4) 广播记录：HeadsetDetectService 从系统 ACL_CONNECTED 广播里记下的名字
+        try {
+            val bn = HeadsetDetectService.sLastConnectedName
+            if (!bn.isNullOrEmpty() && sameFamily(HeadsetDetectService.sLastConnectedAddr, addr)) {
+                return bn
+            }
+        } catch (_: Throwable) { }
+
+        // 5) 上次连接时按设备族记住的名字
+        rememberedDeviceName()?.let { if (it.isNotEmpty()) return it }
+
+        return null
+    }
+
+    /** alpha2.49: 把解析到的设备名按「设备族」写进 SP，供下次连接兜底。 */
+    private fun rememberDeviceName(name: String?) {
+        val n = name?.trim()
+        if (n.isNullOrEmpty()) return
+        val addr = deviceAddress
+        if (addr == null || addr.length < 12) return
+        try {
+            context?.getSharedPreferences("cfg", 0)?.edit()
+                    ?.putString(DEV_NAME_PREFIX + addr.substring(0, 12).uppercase(), n)
+                    ?.apply()
+        } catch (_: Throwable) { }
+    }
+
+    /** alpha2.49: 读取按设备族记住的设备名。 */
+    private fun rememberedDeviceName(): String? {
+        val addr = deviceAddress
+        if (addr == null || addr.length < 12) return null
+        return try {
+            context?.getSharedPreferences("cfg", 0)
+                    ?.getString(DEV_NAME_PREFIX + addr.substring(0, 12).uppercase(), null)
+        } catch (_: Throwable) { null }
+    }
+
     fun getContext(): android.content.Context? = context
 
     fun setAncMode(mode: Int, cb: AncControlCallback?) {
@@ -1120,6 +1270,14 @@ class GaiaBleClient private constructor() {
             return
         }
         Log.d(GaiaConstants.TAG, "setAncMode ui=" + mode + " path=" + path + " dev=" + dev)
+        // alpha2.49: 落 AppLog —— 「哪个按钮发了哪个设备码」是排查模式错位的决定性证据。
+        // 设备名解析失败时会静默回退默认映射，只有这一行能看出来。
+        // UI 下标语义：0=关闭 1=降噪 2=透传 3=抗风。
+        AppLog.i(GaiaConstants.TAG, "anc SET ui=" + mode + " -> dev=" + dev +
+                " path=" + path +
+                " map=" + readAncMap().contentToString() +
+                " profile=" + AncProfileLib.matchedProfileName(connectedDeviceName) +
+                " devName=" + connectedDeviceName)
         when (path) {
             GaiaCommands.ANC_PATH_ANC_V2 ->
                 writeCommand(GaiaConstants.FEATURE_ANC_V2, GaiaConstants.CMD_SET_CURRENT_MODE, byteArrayOf(dev.toByte()))
@@ -1134,9 +1292,29 @@ class GaiaBleClient private constructor() {
     /** alpha2.28: writeCommand delegates to sendGaia (single write path) */
     @Synchronized
     private fun writeCommand(feature: Int, command: Int, payload: ByteArray) {
+        // alpha2.50: 相同 (feature, cmd, payload) 的请求在 1s 内只发一次。
+        // 实测连接刚建立时 3.5s 内发了 6 次 ANC 查询 + 5 次电量查询（多个调用方叠加），
+        // 全是重复请求 —— 在本来就脆弱的固件上纯属增加下行压力，也把日志刷满。
+        // 只按「完全相同」去重：SET 与紧随其后的 GET 是不同 cmd，不会互相抑制；
+        // 载荷不同的 SET（如 spatial 0/1）也不会被吃掉。
+        val key = Integer.toHexString(feature) + ":" + Integer.toHexString(command) + ":" +
+                payload.contentToString()
+        val nowMs = System.currentTimeMillis()
+        val prevAt = lastTxAtByKey[key]
+        if (prevAt != null && nowMs - prevAt < DUP_TX_WINDOW_MS) {
+            Log.d(GaiaConstants.TAG, "TX suppressed (dup " + (nowMs - prevAt) + "ms) " + key)
+            return
+        }
+        lastTxAtByKey[key] = nowMs
+        if (lastTxAtByKey.size > 64) lastTxAtByKey.clear()   // 防无界增长（键总数本来就很少）
         val packet = GaiaCommands.v3Packet(feature, command, payload)
-        Log.d(GaiaConstants.TAG, "TX feature=0x" + Integer.toHexString(feature) +
-                " cmd=0x" + Integer.toHexString(command) + " " + payload.contentToString())
+        val msg = "TX feature=0x" + Integer.toHexString(feature) +
+                " cmd=0x" + Integer.toHexString(command) + " " + payload.contentToString()
+        Log.d(GaiaConstants.TAG, msg)
+        // alpha2.49: 下行写入必须落 AppLog —— 真机包里 AppLog 才是唯一可靠来源。
+        // 此前所有 DC/空间音频写入都只进 Logcat（tail 1000 很容易翻不到），
+        // 导致「调空间音频时偶发断连」无法与具体写了什么、写了多少对齐时间线。
+        AppLog.d(GaiaConstants.TAG, msg)
         sendGaia(packet)
     }
 
@@ -1218,19 +1396,34 @@ class GaiaBleClient private constructor() {
                 Log.d(GaiaConstants.TAG, "gatt connected, discovering services")
                 connectedDeviceName = g.device?.name
                 if (connectedDeviceName.isNullOrEmpty()) {
+                    // alpha2.49: 按【设备族】匹配，不能比完整地址。
+                    // 扫描命中的是 LE 地址，而这里连上的可能是 BR/EDR 地址（同一副耳机两个
+                    // 地址，前三段相同）—— 原来比全等 ⇒ 几乎必然查不中 ⇒ 设备名落空 ⇒
+                    // ANC 型号档案与 DC 控件（空间音频/增益）一起静默失效。
                     connectedDeviceName = scanHits.firstOrNull {
-                        it.device.address.equals(g.device?.address, true)
+                        sameFamily(it.device.address, g.device?.address ?: deviceAddress)
                     }?.scanRecord?.deviceName
                 }
                 // alpha2.29: fallback to scan-cached name (direct reconnect may have null g.device.name)
                 if (connectedDeviceName.isNullOrEmpty()) {
                     connectedDeviceName = cachedLeName
                 }
-                Log.d(GaiaConstants.TAG, "connected name=" + connectedDeviceName +
-                        " ancProfile=" + AncProfileLib.matchedProfileName(connectedDeviceName))
+                // alpha2.49: 最后一层兜底（系统名 / 广播记录 / 上次记住的名字）
+                if (connectedDeviceName.isNullOrEmpty()) {
+                    connectedDeviceName = resolveConnectedName()
+                }
+                // 解析成功就按设备族记下来，下次同名耳机连接可直接复用
+                rememberDeviceName(connectedDeviceName)
+                val nameLog = "connected name=" + connectedDeviceName +
+                        " addr=" + deviceAddress +
+                        " ancProfile=" + AncProfileLib.matchedProfileName(connectedDeviceName) +
+                        " dcProfile=" + AncProfileLib.resolveDc(connectedDeviceName).nameKey
+                Log.d(GaiaConstants.TAG, nameLog)
+                AppLog.i(GaiaConstants.TAG, nameLog)
                 refreshGattCache(g)
                 AppLog.i(GaiaConstants.TAG, "GATT connected " + deviceAddress + " -> discovering services")
                 gattPendingSince = 0
+                linkedSince = System.currentTimeMillis()
                 if (deviceAddress != null) lastConnectedAddr = deviceAddress
                 if (leAddrVerified) deviceAddress?.let {
                     saveLeAddrFile(it)
@@ -1241,20 +1434,33 @@ class GaiaBleClient private constructor() {
                 }
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                val upMs = if (linkedSince > 0) System.currentTimeMillis() - linkedSince else -1L
+                linkedSince = 0L
                 Log.d(GaiaConstants.TAG, "gatt disconnected status=" + status)
-                AppLog.w(GaiaConstants.TAG, "GATT disconnected status=" + status + " addr=" + deviceAddress)
+                // alpha2.49: 带上「存活时长 + 断开码」。status=8 是 GATT 连接超时（链路层没等到对端响应，
+                // 进程被 ROM 冻结期间最典型），status=19 是远端主动断开 —— 两者含义完全不同，
+                // 此前日志里只有一行 status，无法区分「刚连上就被自己拆了」还是「跑了几分钟才掉」。
+                AppLog.w(GaiaConstants.TAG, "GATT disconnected status=" + status + " addr=" + deviceAddress +
+                        " upForMs=" + upMs)
                 connected = false
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     attemptCount++
-                    Log.d(GaiaConstants.TAG, "unexpected disconnect, attemptCount=" + attemptCount +
-                            " candidates=" + (candidates?.size ?: 0) + " idx=" + candidateIdx)
+                    val dmsg = "unexpected disconnect, attemptCount=" + attemptCount +
+                            " candidates=" + (candidates?.size ?: 0) + " idx=" + candidateIdx
+                    Log.d(GaiaConstants.TAG, dmsg)
+                    AppLog.w(GaiaConstants.TAG, dmsg)
                     if (candidates != null && candidateIdx < candidates!!.size - 1) {
                         advanceCandidate()
                         val target = candidates!![candidateIdx]
-                        Log.d(GaiaConstants.TAG, "try next candidate: " + target)
+                        // alpha2.50: 恢复链路的每一步都必须落 AppLog —— 真机包里 logcat 不含本应用 TAG，
+                        // 只写 Logcat 等于什么都没记。上次 status=8 断开后 18s 重连失败的过程就是这样丢掉的。
+                        val m = "recover: try next candidate " + target +
+                                " (idx=" + candidateIdx + "/" + (candidates!!.size - 1) + ")"
+                        Log.d(GaiaConstants.TAG, m); AppLog.w(GaiaConstants.TAG, m)
                         connect(context!!, target)
                     } else if (attemptCount >= 2 && candidates != null) {
-                        Log.w(GaiaConstants.TAG, "all candidates failed, start generic moondrop scan")
+                        val m = "recover: all candidates failed, start generic moondrop scan"
+                        Log.w(GaiaConstants.TAG, m); AppLog.w(GaiaConstants.TAG, m)
                         clearCachedLe()
                         candidates = null
                         candidateIdx = 0
@@ -1268,8 +1474,9 @@ class GaiaBleClient private constructor() {
                         if (retryAddr != null) {
                             if (!transportAutoTried) {
                                 // alpha2.40.x: 首次失败 -> 回退 TRANSPORT_AUTO（dual-mode TWS 更稳）
-                                Log.w(GaiaConstants.TAG, "solo/single-candidate disconnect(status=" + status +
-                                        "), retry same addr=" + retryAddr + " -> TRANSPORT_AUTO")
+                                val m = "recover: solo/single-candidate disconnect(status=" + status +
+                                        "), retry same addr=" + retryAddr + " -> TRANSPORT_AUTO"
+                                Log.w(GaiaConstants.TAG, m); AppLog.w(GaiaConstants.TAG, m)
                                 transportAutoTried = true
                                 handler.removeCallbacks(scanTimeout)
                                 handler.postDelayed({
@@ -1296,7 +1503,9 @@ class GaiaBleClient private constructor() {
                                 }
                             } else {
                                 // alpha2.42: RFCOMM 已试过仍失败 -> 本连接会话不再重试，等 detect 下轮 re-scan
-                                Log.d(GaiaConstants.TAG, "RFCOMM fallback already tried, wait for next detect scan")
+                                // alpha2.50: 必须落 AppLog，否则「什么都不再做」这段是黑盒（上次就是这样丢了 18s）
+                                val m = "recover: LE/AUTO + RFCOMM 均已失败，本会话不再重试，等待 detect 下一轮扫描"
+                                Log.d(GaiaConstants.TAG, m); AppLog.w(GaiaConstants.TAG, m)
                             }
                         }
                     }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.fxxkmoondrop.secret"
         minSdk = 26
         targetSdk = 36
-        versionCode = 288
-        versionName = "alpha2.48"
+        versionCode = 290
+        versionName = "alpha2.50"
     }
 
     signingConfigs {

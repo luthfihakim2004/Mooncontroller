@@ -216,7 +216,9 @@ class GaiaPacketHandler(
         Log.d(TAG, "anc mode path=" + probe.ancPath + " dev=" + dev + " ui=" + mode +
                 " setMap=" + setMap.contentToString() +
                 " getMap=" + (getMap?.contentToString() ?: "null"))
-        AppLog.d(TAG, "ancModeParse path=" + probe.ancPath + " dev=" + dev + " ui=" + mode)
+        AppLog.d(TAG, "ancModeParse path=" + probe.ancPath + " dev=" + dev + " ui=" + mode +
+                " setMap=" + setMap.contentToString() +
+                " getMap=" + (getMap?.contentToString() ?: "null(fallback indexOf)"))
         if (mode >= 0) {
             ancCallbackProvider()?.let { cb ->
                 handler.post { cb.onAncModeResult(mode) }
