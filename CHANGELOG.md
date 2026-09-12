@@ -1,8 +1,107 @@
-# FxxkMoondrop 更新日志（Changelog）
+# Mooncontroller 更新日志（Changelog）
 
-> 版本号格式：`alpha.x.y` —— `x` 为里程碑，`y` 为迭代。`versionCode` 单调递增。
-> 本项目为 **LSPosed/Xposed 模块**，注入 GMS（`com.google.android.gms`）Hook 高通 GAIA 蓝牙协议 + Moondrop 私有 `9ECA0000` 协议。
-> 时间线从 2026-08-22 起（开发者实机验证款）。更早的 alpha1.x（单体 Activity + 旧打包链）不在本仓库。
+> 版本号格式沿用上游约定：`alpha.x.y` —— `x` 为里程碑，`y` 为迭代。`versionCode` 单调递增。
+> **本分支（Mooncontroller）是 [FxxkMoondrop](https://github.com/bqj6666/FxxkMoondrop) 的二次开发版**，
+> 已移除 LSPosed/Xposed 形态，转为未 root 可用的纯 App。版权与修改声明见 [NOTICE.md](NOTICE.md)。
+> 时间线：`alpha2.42` 起为本分支条目；`alpha2.41.6` 及更早为**上游**条目（原文保留）。
+
+---
+
+## alpha2.48 (288)
+### GitHub 分发收尾：GPL-3.0 合规与文档整理
+- **新增 [`NOTICE.md`](NOTICE.md)**：版权归属、许可证，以及本分叉的**逐项修改声明**
+  （GPL-3.0 §5(a) 的核心义务），含被删除 / 新增 / 修改的文件清单与修改日期。
+- **新增 [`RELEASING.md`](RELEASING.md)**：GitHub 场景的发版流程、GPL-3.0 合规检查清单、
+  推送前的隐私检查命令、签名冲突等常见问题处理。
+- **新增 App 内「开源许可」页**（设置 → 开源许可）：GPL-3.0 全文离线阅读（随包携带
+  `assets/gpl-3.0.txt`）、完整版权署名（含上游作者 bqj6666）、本版本对应源代码链接、
+  第三方组件清单与免责声明。一并对冲了构建期剔除 `META-INF/NOTICE*` 导致的
+  Apache-2.0 §4(d) 署名缺失问题。
+- **README 全面改写**（`README.md` / `README.en.md`）：改为纯 App 形态描述，新增
+  「⚠️ 非官方项目」声明与「与上游的关键区别」对照表、GPL-3.0 与对应源代码链接；
+  移除 LSPosed 模块、Fast Pair 弹窗、7 项权限检查等已过时的内容。
+- **隐私清理**：源码注释中的真实耳机 MAC 地址替换为示例值 `AA:BB:CC:11:22:33`；
+  对全部 git 跟踪文件扫描确认无个人路径、无 MAC 地址、无个人邮箱。
+- **删除上游 LSPosed 残留**：`SCOPE` / `SOURCE_URL` / `SUMMARY` / `docs/module/README.md`
+  四个模块仓库元数据、LSPosed 模块镜像 workflow（`.github/workflows/sync-module-release.yml`）、
+  以及描绘已移除功能的 `screenshots/about.png` 与 `screenshots/fastpair.png`。
+- **CI 调整**：推送分支只产出构建 artifact，打 tag 才发布 Release，避免每次提交都刷出一个预发布。
+- 为分叉新增的源码文件补 GPL-3.0 许可头（含 SPDX 标识与上游出处）。
+- 版本号升至 **alpha2.48**（versionCode 288）
+
+## alpha2.47 (287)
+### 断开差集按设备族去重 + poll 失败落 AppLog
+- **`pollConnected()` 的 catch 补 `AppLog.e`**：此前异常只写 logcat，导致日志里出现
+  「某段时间完全没有 poll 记录」时无法区分「没跑」和「跑挂了」。
+- **断开差集按设备族去重**：同一副耳机在系统里同时存在 BR/EDR 与 LE 两个地址，
+  两个 `lastSeen` 条目会在断开时各触发一次 `disconnect()`，第二次因 `deviceAddress`
+  已被置 null 而留下 `GAIA disconnected: `（空地址）噪声。现按 4 字节前缀（设备族）
+  去重后再断开。
+- 版本号升至 **alpha2.47**（versionCode 287）
+
+## alpha2.46 (286)
+### 修复 GAIA 连接每 10~11 秒被「自己掐断」的抖动 + 后台监听开关一次性迁移
+- **根因（三处串联）**：
+  1. `pollConnected` 的 `lastSeen` 差集按**完整地址**比较，耳机在 `AA:BB:CC:11:22:33`
+     与 `AA:BB:CC:11:33:44` 两个地址间摆动时被误判为「断开」→ 对刚建立的 GAIA 调 `disconnect()`。
+  2. 同一副耳机的 BR/EDR 与 LE 两个条目各调一次 `connect()`，第二个地址不相等时走
+     `disconnectInternal()`，拆掉刚连上 / 正在 service discovery 的 GATT。
+  3. `BluetoothDevice.name` 为 null 时整轮跳过（日志实证 `hfp=1` 却无 Moondrop 命中）。
+- **修复**：新增 `GaiaBleClient.sameFamily()` 与 `isLinkBusyFor()`，所有「是否同一设备」
+  的判断统一改为比较 4 字节前缀；`isLinkBusyFor` 带超时（已验证 12s / 未验证 6s）避免
+  卡死在坏地址；无名设备按设备族认领广播记录。实测连接稳定 96 秒无断开（上一版 10~11s 断一次）。
+- **`cfg.enable` 一次性迁移**：新增 `MoondropApp`，将存量用户的 `cfg.enable` 置为 `true`
+  并写入 `enable_migrated_v2` 标记，确保老用户升级后默认开启后台监听。
+- **补 release 签名链**：`signingConfigs.release` 增加环境变量 / Gradle 属性双通道取值。
+- 版本号升至 **alpha2.46**（versionCode 286）
+
+## alpha2.45 (285)
+### 探测链路加固：proxy 自愈 + 广播兜底记录
+- **profile proxy 注册自愈**：`registerProfileProxies()` 抽为独立方法，`onCreate` 后
+  每 8 秒重试一次（最多 6 次），解决部分机型上 `getProfileProxy` 异步返回慢 / 回调丢失
+  导致 A2DP/HFP 列表始终为空的问题。日志可见 `profile proxy not ready, retry #1` → `ready`。
+- **广播兜底记录**：新增 `noteConnectedDevice()` / `noteDisconnectedDevice()` /
+  `broadcastRecordFresh()`。当 profile 探测与 GATT 都拿不到设备时，用 `ACL_CONNECTED`
+  广播记下的设备兜底（3 分钟新鲜度窗口，或 GAIA 仍连着即视为在线），实测 2.3s 完成重连。
+- **无名设备认领**：部分机型上 profile proxy 给出的 `BluetoothDevice.name` 为 null，
+  现按设备族用广播记录中的名字认领。
+- **版本号修正**：`versionName` 此前长期停留在 `alpha2.41.7`（而代码实际已到 alpha2.44），
+  本次一并修正并同步 `versionCode`。
+
+## alpha2.44 (284)
+### 修复连接后约 20 秒才出现通知控件
+- **根因**：LE 地址解析时错选了耳机的 **LE Audio 绑定**（`-lea` / `LE Audio` 后缀的
+  广播设备），而非 GAIA 服务所在的那个 LE 端点，导致要先等一次扫描超时才能落到正确地址。
+- **修复**：`resolveLeAddress()` 优先选择暴露 GAIA 服务的设备，LE Audio 绑定降级为兜底
+  （`leAudioFallback`）。实测连接后到 GAIA 就绪由约 20s 缩短至 1.34s。
+
+## alpha2.43 (283)
+### 常驻通知加入空间音频 + 改名 Mooncontroller + 首连时延优化
+- **常驻通知**新增**空间音频开关 + 3 档头部追踪**切换；通知显示项可自定义。
+- 应用更名为 **Mooncontroller**，替换启动图标为自适应图标（含前景层）。
+- GAIA 首连时延优化：减少不必要的候选轮换与超时等待。
+
+## alpha2.42 (282)
+### 移除 LSPosed/Xposed 形态，转为未 root 可用的纯 App
+- **删除模块形态**：移除 `XposedEntry` / `FastPairHookEntry` / `HookHelper` /
+  `MoondropBooter` / `xposed-api-stub.jar` / `tools/post_edf.py` 与
+  `META-INF/xposed/*` 元信息。
+- **删除 Fast Pair 弹窗**：不再注入 GMS 的 `HalfSheetActivity`，也不再提供悬浮卡片；
+  相关文件 `PopupGate` / `ControlPanel` / `DeviceDetailsPanel` / `CtrlBus` /
+  `PrefsProvider` 一并移除。
+- **新增常驻通知控制中心**：`NotifCenter` / `NotifConfig` / `NotifSettingsActivity` /
+  `NotifActionReceiver`——通知内直接显示电量、切换降噪四模式，点击打开应用。
+- **权限检查页缩减为 6 项**：移除悬浮窗权限检查（弹窗已不存在）。
+- **非 root 保活**：开机自启广播 + 30 秒心跳自检 + 电池白名单引导，替代原模块形态的保活链。
+- 取消发布不再需要的 LSPosed 模块镜像工作流。
+
+---
+
+## 以下为上游 FxxkMoondrop 的更新日志（原文保留）
+
+> 上游项目为 **LSPosed/Xposed 模块**，注入 GMS（`com.google.android.gms`）Hook 高通
+> GAIA 蓝牙协议 + Moondrop 私有 `9ECA0000` 协议。此后段条目中的模块 / 弹窗 / 注入等内容
+> **仅描述上游历史**，不适用于本分支。
 
 ---
 ## alpha2.41.6 (280)

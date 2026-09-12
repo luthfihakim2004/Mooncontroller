@@ -6,14 +6,13 @@ on:
     tags: ['*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    # 发布 GitHub Release + 触发镜像自动同步
     permissions:
       contents: write
-      actions: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,10 +43,10 @@ jobs:
           echo "检查 apksigner:"
           ls -la "$ANDROID_HOME/build-tools/34.0.0/apksigner" && echo "apksigner OK: $ANDROID_HOME/build-tools/34.0.0/apksigner"
 
-      - name: CI 环境适配（移除本机 ARM64 qemu aapt2 override）
+      - name: 清理本机专用的 aapt2 override（若存在）
         run: sed -i '/aapt2FromMavenOverride/d' gradle.properties
 
-      - name: 还原签名密钥（仓库 Secrets：KEYSTORE_B64 + FXXK_KEYPASS，未配置则跳过）
+      - name: 还原签名密钥（仓库 Secrets：KEYSTORE_B64，未配置则跳过）
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
@@ -58,7 +57,7 @@ jobs:
             echo "未配置 KEYSTORE_B64，跳过（构建将降级为 Debug）"
           fi
 
-      - name: Gradle 构建（有密钥=Release+EDF 注入；无密钥=Debug 降级）
+      - name: Gradle 构建（有口令 = Release 签名；无口令 = Debug 降级）
         env:
           FXXK_KEYPASS: ${{ secrets.FXXK_KEYPASS }}
         run: |
@@ -69,67 +68,61 @@ jobs:
             ./gradlew assembleDebug
           fi
 
+      - name: 记录产物信息（APK 路径 + SHA-256）
+        run: |
+          echo "### 构建产物" >> "$GITHUB_STEP_SUMMARY"
+          for f in app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk; do
+            [ -e "$f" ] || continue
+            echo "- \`$f\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "  \`$(sha256sum "$f" | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          ls -la app/build/outputs/apk/release/ app/build/outputs/apk/debug/ 2>/dev/null || true
+
       - name: 上传 APK 产物
         uses: actions/upload-artifact@v4
         with:
-          name: FxxkMoondrop-APK
+          name: Mooncontroller-APK
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
-      - name: 发布 GitHub Release（push main -> ci-N 预发布）
-        if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ci-${{ github.run_number }}
-          name: FxxkMoondrop CI build #${{ github.run_number }}
-          body: |
-            ## 自动构建发布（CI #${{ github.run_number }}）
-
-            - 提交：`${{ github.sha }}`
-            - 触发：push main
-            - 构建方式：Release + EDF 注入（LSPosed 推荐作用域）
-            - 签名：CN=FxxkMoondrop（v2/v3）
-
-            变更内容请查看 [Commits](https://github.com/bqj6666/FxxkMoondrop/commits/main)。
-          files: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/debug/*.apk
-          prerelease: true
-          fail_on_unmatched_files: false
-          generate_release_notes: false
-
-      - name: 触发模块镜像同步（ci 预发布）
-        if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run sync-module-release.yml -f tag="ci-${{ github.run_number }}" || true
-
-      - name: 发布 GitHub Release（push 版本号 tag -> 正式版）
+      # ── 分支推送：只构建产物，不发 Release（避免每次提交都刷一个新的预发布）──
+      # ── 打 tag    ：发布正式 Release，tag 名必须与 versionName 一致 ──
+      - name: 发布 GitHub Release（push 版本号 tag）
         if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: FxxkMoondrop ${{ github.ref_name }}
+          name: Mooncontroller ${{ github.ref_name }}
           body: |
-            ## 正式发布 `${{ github.ref_name }}`
+            ## Mooncontroller `${{ github.ref_name }}`
 
             - 提交：`${{ github.sha }}`
             - 触发：tag `${{ github.ref_name }}`
-            - 构建方式：Release + EDF 注入（LSPosed 推荐作用域）
-            - 签名：CN=FxxkMoondrop（v2/v3）
 
-            变更内容请查看 [Commits](https://github.com/bqj6666/FxxkMoondrop/commits/main)。
+            ### 源码（GPL-3.0 §6）
+            本版本对应的完整源码：
+            https://github.com/${{ github.repository }}/tree/${{ github.ref_name }}
+
+            本项目基于 [FxxkMoondrop](https://github.com/bqj6666/FxxkMoondrop)
+            （Copyright (C) 2026 bqj6666 及贡献者），以 **GPL-3.0** 授权发布。
+            完整版权与修改声明见仓库的 `NOTICE.md`。
+
+            ### 安装提示
+            - 无需 Root / LSPosed / Google Play 服务
+            - 与上游同包名（`com.fxxkmoondrop.secret`）但签名不同，覆盖安装会报
+              `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，需先卸载旧版
+              （本应用 `allowBackup=false`，卸载会清空应用数据）
           files: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/debug/*.apk
-          prerelease: false
+          prerelease: ${{ !startsWith(github.ref_name, 'v') }}
           fail_on_unmatched_files: false
           generate_release_notes: false
 
-      - name: 触发模块镜像同步（正式版）
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run sync-module-release.yml -f tag="${{ github.ref_name }}" || true
+      - name: 手动触发时的产物下载提示
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          echo "### 手动构建完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "本次为手动触发，未创建 Release。请到本 workflow 运行页面的 Artifacts 区下载 APK。" >> "$GITHUB_STEP_SUMMARY"

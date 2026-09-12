@@ -1,74 +1,155 @@
-# FxxkMoondrop
+# Mooncontroller
 
-> **语言 / Language**：[English](README.en.md) ｜ [简体中文](README.md)
+> **语言 / Language**：[简体中文](README.md) ｜ [English](README.en.md)
 
-> 作者：[bqj6666](https://github.com/bqj6666) ｜ 版本：**alpha2.41.6**（versionCode 280） ｜ 许可证：**GPL-3.0**（见 [LICENSE](LICENSE)）
+> **Mooncontroller** ｜ 基于 [FxxkMoondrop](https://github.com/bqj6666/FxxkMoondrop) 的二次开发版
+> ｜ 版本：**alpha2.48**（versionCode 288） ｜ 许可证：**[GPL-3.0](LICENSE)**
 
-Moondrop 蓝牙耳机助手：耳机连接时自动弹出 **Fast Pair 卡片**，并通过 **GAIA BLE 协议直连**耳机读取状态、控制降噪。项目本体是一个 **LSPosed / Xposed 模块**。
-
-> **AI vibe coding声明**：本项目应用代码**部分使用 AI 辅助生成**，代码已经开发者人工审查与实机验证，但仍可能存在逻辑错误、安全缺陷或兼容性问题。**请仔细核对代码后再使用**，使用风险自负。
+> ## ⚠️ 非官方项目
 >
-> **逆向声明**：本项目借助利用 Moondrop App（`com.moondroplab.moondrop.moondrop_app`）的私有接口实现耳机控制与状态读取，**仅供学习研究使用**。项目**不包含 Moondrop App 的任何代码、资源或反编译产物**；所有 hook 目标类名仅以字符串形式引用。请勿用于商业用途，使用后果自负。
+> 本项目是**第三方非官方项目**，与 **水月雨（Moondrop）** 及其关联公司
+> **没有任何隶属、合作、赞助或背书关系**。
+> 「Moondrop」「水月雨」及产品型号名称为其各自权利人的商标，此处仅作**指称性使用**。
+> 本项目**不包含** Moondrop 官方 App 的任何代码、资源或反编译产物。
+
+> **AI 辅助开发声明**：本项目代码**部分使用 AI 辅助生成**，已经人工审查与实机验证，
+> 但仍可能存在逻辑错误、安全缺陷或兼容性问题。**请仔细核对代码后再使用**，风险自负。
+>
+> **逆向声明**：本项目借助 Moondrop 官方 App（`com.moondroplab.moondrop.moondrop_app`）
+> 所使用的私有蓝牙协议（高通 **GAIA**、Moondrop 私有 **`9ECA0000`**）实现耳机控制与
+> 状态读取，**仅供学习与研究使用**。使用后果自负。
+
+---
+
+## 这是什么
+
+**Mooncontroller** 是一个 **Android 蓝牙耳机助手**，用于水月雨（Moondrop）系列耳机：
+耳机连接后自动通过 **GAIA BLE 协议直连**耳机，读取左右耳电量、控制降噪模式与空间音频，
+并在状态栏挂一条**常驻通知控制中心**。
+
+### 与上游 FxxkMoondrop 的关键区别
+
+| | 上游 FxxkMoondrop | **本分支 Mooncontroller** |
+|---|---|---|
+| 项目形态 | LSPosed / Xposed **模块** + 独立 App | **纯 App** |
+| 是否需要 Root / LSPosed | **是**（需在 LSPosed 中启用并勾选作用域） | **否，完全不需要** |
+| 依赖 Google Play 服务 | 是（Hook GMS 的 BLE 扫描 + 弹窗） | **否** |
+| 连接耳机时的交互 | Google Fast Pair **半屏弹窗** | **常驻通知控制中心** |
+| 系统蓝牙详情页注入 | 是（Hook `com.android.settings`） | 否，已移除 |
+| 「关于」页 | 有 | 已移除（改由「开源许可」页承担） |
+| 包名 | `com.fxxkmoondrop.secret` | **不变**，`com.fxxkmoondrop.secret` |
+
+> 包名保持不变，因此**两者无法共存安装**：签名不同，安装新版时会提示
+> `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，需先卸载旧版（本应用 `allowBackup=false`，
+> **卸载会清空应用数据**，包括已学习的耳机 LE 地址缓存）。
 
 ---
 
 ## 功能
 
 - **蓝牙监听 + GAIA 直连**：BLE GATT 直连耳机，读取左右耳电量，控制降噪
-- **ANC 型号档案库**：`AncProfileLib` 按设备名自动套用实测设备码映射（如 GA2 实测 1=关/2=降/3=抗风/4=透传），未实测型号回退默认映射；设置页可自定义映射优先生效
-- **FastPairHook（LSPosed 模块，注入 Google Play 服务）**：借道 GMS 的 BLE 扫描能力动态发现耳机 LE 地址并推送给应用
-- **自愈闭环**：无缓存 → REQ 扫描 → GMS 推送 → 连接成功写回文件 / SP → 下次秒连；地址变化自动重新发现（**地址全动态发现**）
-- **弹窗模式**：Google Fast Pair 半屏弹窗（注入 GMS 的 HalfSheetActivity）；弹窗「设置」按钮跳转系统蓝牙设备详情页
-- **系统设置蓝牙详情注入（LSPosed）**：Hook `com.android.settings` 的蓝牙设备详情页（`BluetoothDeviceDetailsFragment`），注入降噪 + 功能控制面板（空间音频 / 追踪 / 增益 / 指示灯），靠近设置界面即点即调；未连接时功能开关自动禁用
-- **扩展设备控制（DC）**：空间音频 / 头部追踪 / 增益 / 指示灯控制，面板即上条所述详情页注入组件；设备码映射由 `AncProfileLib.DcProfile` 按型号提供
-- **三协议自动识别**：GAIA V3（BLE）/ GAIA V4（RFCOMM/SPP，布丁）/ Moondrop 私有 9ECA0000 自动路由；dual-mode 设备 BLE 失败回退 RFCOMM/SPP
+- **常驻通知控制中心**：状态栏常驻一条通知，直接显示电量、切换降噪四模式
+  （关闭 / 降噪 / 抗风 / 透传）、控制**空间音频**（开关 + 3 档头部追踪），点击打开应用
+- **通知显示设置编辑页**（设置 → 通知显示设置）：自定义常驻通知显示哪些类别
+  —— 设备名 / 电量明细 / 降噪快捷按钮 / 空间音频等
+- **本机 BLE 自扫发现耳机**：不依赖任何 Hook，自行扫描发现耳机的 LE 地址并直连；
+  地址变化时自动重新发现（**地址全动态发现**）
+- **ANC 型号档案库**（`AncProfileLib`）：按设备名自动套用实测设备码映射
+  （如 GA2 实测 1=关/2=降/3=抗风/4=透传），未实测型号回退默认映射；
+  设置页可自定义映射并优先生效
+- **扩展设备控制（DC）**：空间音频 / 头部追踪 / 增益 / 指示灯控制，
+  设备码映射由 `AncProfileLib.DcProfile` 按型号提供
+- **三协议自动识别**：GAIA V3（BLE）/ GAIA V4（RFCOMM/SPP，如布丁）/ Moondrop 私有
+  `9ECA0000` 自动路由；dual-mode 设备 BLE 失败自动回退 RFCOMM/SPP
 - **9ECA 私有协议客户端**：音源切换 / EQ / MIC / SN（复用同一 GATT 连接，与 GAIA 并存）
-- **M3 界面**：主页（英雄卡 + 状态面板 + 降噪三按钮）、设置页（外观 / 通用 / 行为，随系统深浅色 + Material You 动态取色）、关于页，全部使用 Material 3 组件
-- **权限检测**（整页二级界面）：蓝牙 / 通知 / 悬浮窗 / 电池白名单 / Root / FastPairHook / GAIA 直连 7 项实时检查，缺失一键跳转修复
-- **日志抓取**（设备适配）：一键收集系统信息 / 应用设置 / 蓝牙 / 运行环境 / logcat 五类日志打包为 ZIP
-- **Root 强力保活**、开机自启、后台隐藏（可选开关）
-- **显示层中英文切换**：语言偏好（跟随系统 / 中文 / English），主界面三 Tab、设置项、降噪面板、日志弹窗、检查权限页文案随语言切换；通过 exported ContentProvider 供 GMS 弹窗跨进程读取
+- **非 root 保活与自启动**：开机自启广播 + 30 秒心跳自检 + 电池白名单引导；
+  另有可选的「Root 强力保活」（无 Root 也完全够用）
+- **权限检查页**（整页二级界面）：蓝牙权限 / 通知权限 / 电池优化白名单 /
+  后台监听服务 / Root 环境 / GAIA 直连 **6 项**实时检查，缺失一键跳转修复
+- **日志抓取**：一键收集系统信息 / 应用设置 / 蓝牙 / 运行环境 / logcat / 应用内日志
+  六类日志打包为 ZIP，便于反馈设备适配问题
+- **M3 界面**：概览页（状态圆点 + 英雄卡 + 电量面板 + 降噪控制）与设置页，
+  跟随系统深浅色、Material You 动态取色、AMOLED 纯黑可选
+- **中英文切换**：语言偏好（跟随系统 / 中文 / English），界面与通知文案随之切换
+- **模拟测试**：设置页内置「模拟连接 / 断开耳机」，无需真机即可预览常驻通知
 
 ## 软件截图
 
-| 主页概览 | 设置 | 关于 | Fast Pair 弹窗 |
-|---|---|---|---|
-| ![主页](screenshots/home.png) | ![设置](screenshots/settings.png) | ![关于](screenshots/about.png) | ![Fast Pair](screenshots/fastpair.png) |
+> ⚠️ 仓库内现有截图为上游版本所摄，界面与本分支**存在差异**
+> （上游有「关于」页与顶部运行提示条，本分支已分别移除与改为左上角圆点）。
+
+| 主页概览 | 设置 |
+|---|---|
+| ![主页](screenshots/home.png) | ![设置](screenshots/settings.png) |
 
 ## 技术栈
 
 | 项目 | 说明 |
 |---|---|
 | 语言 | **Kotlin** |
-| 构建链 | Gradle 8.9（wrapper 固定）+ AGP 8.5.2 + Kotlin 1.9.22 |
-| UI | Material 3,`Theme.Material3.DayNight.NoActionBar`+ 动态取色，三页 Fragment 架构 |
-| 模块 | libxposed API 102（LSPosed ≥ 2.1.1，作用域 `com.google.android.gms;com.android.settings`） |
+| 构建链 | Gradle 8.9（wrapper 固定）+ AGP 8.5.2 + Kotlin 1.9.22，JDK 17 |
+| UI | Material 3，`Theme.Material3.DayNight.NoActionBar` + 动态取色，双 Tab Fragment 架构 |
+| 最低/目标 SDK | minSdk 26（Android 8.0）/ targetSdk 36 |
 | 包名 | `com.fxxkmoondrop.secret` |
+| 运行时依赖 | 仅 AndroidX + Material Components + Kotlin 标准库/协程（**无第三方 SDK**） |
 
 ## 构建
 
 ```bash
+# 1) 准备 release 签名密钥（仓库不包含 keystore，需自备）
+keytool -genkeypair -v -keystore app2.keystore -alias fxxk \
+  -keyalg RSA -keysize 2048 -validity 10000
+
+# 2) Release 构建（签名口令通过 Gradle 属性传入）
 ./gradlew :app:assembleRelease -PfxxkKeypass=<签名密码>
+# 产物：app/build/outputs/apk/release/app-release.apk
+
+# 或者只要 Debug 构建（无需 keystore）
+./gradlew :app:assembleDebug
 ```
 
-- 产物：`app/build/outputs/apk/release/app-release.apk`
-- Gradle `packaging.merges` 自动合并 `META-INF/xposed/*`（`java_init.list` / `module.prop` / `scope.list`），构建后自动签名
-- 签名密钥自备，构建时通过 `-PfxxkKeypass=` 传入密码
+**Windows 环境补充**：
+
+```powershell
+$env:JAVA_HOME="C:\Program Files\Zulu\zulu-17"
+$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
+.\gradlew.bat :app:assembleDebug
+```
+
+> 首次构建需 `build-tools;34.0.0` 与 `platforms;android-34`。
+> 若使用命令行工具安装 build-tools，注意解压出的目录名需为 `34.0.0`。
+
+- 签名方式：`app/build.gradle.kts` 中的 `signingConfigs.release` 读取
+  `app2.keystore`，口令来源优先级为环境变量 `FXXK_KEYPASS` →
+  Gradle 属性 `-PfxxkKeypass=`（CI 中走 Secrets）
+- 发布流程与合规检查清单见 [RELEASING.md](RELEASING.md)
 
 ## 安装
 
-1. 安装 APK
-2. 在 **LSPosed** 中启用并勾选作用域 `com.google.android.gms`（可选 `com.android.settings`）
-3. 授予蓝牙 / 通知 / 悬浮窗权限（设置页「检查权限」可一键跳转修复）
-4. 弹窗默认 Google Fast Pair 半屏弹窗，也可在设置中切换为应用自带悬浮卡片
+1. 下载 APK 并安装（首次需在系统设置中允许「安装未知来源应用」）
+2. 打开 App，进入 **设置 → 检查权限**，按提示授予：
+   - **蓝牙**权限（必需的 `BLUETOOTH_CONNECT` + `BLUETOOTH_SCAN`）
+   - **通知**权限（常驻通知控制中心需要）
+   - **电池优化白名单**（否则息屏后系统可能杀掉后台监听）
+3. 打开耳机盖，App 会自动发现并直连，状态栏出现常驻通知控制中心
 
-> ##  需要更多耳机实机测试;
+> **无需 Root，无需 LSPosed，无需 Google Play 服务。**
+
+部分国产 ROM（ColorOS / MIUI / HyperOS 等）会激进冻结后台进程，
+如果发现耳机连上后不自动重连，请在系统设置中为本应用开启
+**「允许后台活动」/「自启动」/「无限制电量」**，并在 App 内开启
+**设置 → 保活与自启动 → 无连接时也常驻**。
+
+> ## 需要更多耳机实机测试
 >
-> 下表**理论支持**与**未知**的型号多为芯片级推断，尚未逐一实机验证。欢迎拥有对应耳机的用户可以帮忙**连接一次并把结果反馈到 [Issue](https://github.com/bqj6666/FxxkMoondrop/issues)**
+> 下表**理论上支持**与**未知**的型号多为芯片级推断，尚未逐一实机验证。
+> 欢迎拥有对应耳机的用户**连接一次并把结果反馈到
+> [Issue](https://github.com/YOUR_GITHUB_USER/Mooncontroller/issues)**。
 
 ## 支持设备
 
 > 兼容性判定基于**蓝牙传输层与服务指纹**，不依赖型号名：
+>
 > - 耳机暴露高通 **GAIA 服务** via BLE GATT → 走 GAIA V3 协议
 > - 耳机暴露高通 **GAIA 服务** via Classic BT RFCOMM/SPP → 走 GAIA V4 协议（如布丁 PUDDING）
 > - 耳机暴露 Moondrop 私有 **`9ECA0000` 服务** → 走私有协议（音源切换 / EQ / MIC / SN）
@@ -90,110 +171,100 @@ Moondrop 蓝牙耳机助手：耳机连接时自动弹出 **Fast Pair 卡片**�
 | 未知 | 太空漫游 / Space Travel（一代） | 疑似中科蓝讯（型号未确认） | 待实机验证 |
 | 未知 | 猫咖 MOCA | 疑似蓝讯（蓝牙 5.4 / LC3 特征） | 待实机验证 |
 | 未知 | 方糖 BLOCK | 疑似蓝讯 BT8922 系 | 待实机验证 |
-| 应该支持 | 布丁 PUDDING（MD-TWS-056） | 国产 SoC（GAIA V4，RFCOMM/SPP） | 借助 [PuddingPods](https://github.com/lingbai-rong/PuddingPods) 项目协议文档完成适配，5 档 ANC + 三路电量 + 增益 + 指示灯 |
+| 应该支持 | 布丁 PUDDING（MD-TWS-056） | 国产 SoC（GAIA V4，RFCOMM/SPP） | 借助 [PuddingPods](https://github.com/lingbai-rong/PuddingPods) 协议文档完成适配，5 档 ANC + 三路电量 + 增益 + 指示灯 |
 | 未知 | 太空漫游2 ULTRA | 国产 SoC（型号未公开） | 待实机验证 |
 | 未知 | 羽翼 EDGE / EDGE2 | 国产 SoC（型号未公开） | 待实机验证 |
 
 - **已实测**：开发者实机验证过
 - **理论上支持**：主控芯片已确认且协议侧能自动识别，但尚未逐一实机跑通
-- **未知**：主控未公开或被疑为蓝讯系，需连接耳机后看日志 GATT 指纹（`GAIA` / `9ECA0000`）定论
-
----
-
-## Google Fast Pair Service 弹窗适配
-
-> **Fast Pair 弹窗依赖完整的 Google Play 服务（GMS）**，能否弹出与**手机系统的 GMS 完整程度**有关，与耳机型号无关。模块自身无需单独安装 GMS 组件。
-
-| 系统 | Fast Pair 弹窗 | 说明 |
-|---|---|---|
-| 已实测 | 类原生 / 原生系统（完整 GMS） | 功能完全正常 |
-| 需额外模块 | ColorOS（OPPO / realme / 一加） | 需搭配 [oplus-cn2global（Magisk 模块）](https://github.com/AndroPlus-org/magisk-module-oplus-cn2global) + [Luckytool（Xposed，解除 GMS 限制）](https://github.com/Xposed-Modules-Repo/com.luckyzyx.luckytool) 后 Fast Pair 弹窗才可用 |
-| 待实测 | 其他系统 | 只要是支持完整 GMS 的系统，理论上均支持（尚未逐一实机验证） |
+- **未知**：主控未公开或被疑为蓝讯系，需连接耳机后看日志 GATT 指纹
+  （`GAIA` / `9ECA0000`）定论
 
 ---
 
 ## 目录结构
 
 ```
-FxxkMoondrop-repo/
+Mooncontroller/
 ├── app/                  # Gradle 应用模块（sourceSets 指向 ../src）
-│   └── src/main/         # res / AndroidManifest.xml / resources/META-INF/xposed
-├── src/                  # 全部 Kotlin 源码（com.fxxkmoondrop.secret）
-├── screenshots/          # README 用到的界面截图
+│   └── src/main/         # AndroidManifest.xml / res / assets
+├── src/                  # 全部 Kotlin / Java 源码（包 com.fxxkmoondrop.secret）
+├── screenshots/          # README 用到的界面截图（上游版本所摄）
 ├── gradle/               # Gradle wrapper（8.9）
 ├── build.gradle.kts      # AGP 8.5.2 + Kotlin 1.9.22（apply false）
 ├── settings.gradle.kts   # 模块声明与仓库
-├── tools/                # 构建辅助脚本（post_edf.py：EDF 注入 + 重签）
+├── NOTICE.md             # 版权、许可与修改声明
+├── RELEASING.md          # 发版合规检查清单
 ├── ADAPTATION.md         # 设备适配说明（协议知识 / 踩坑 / 实测数据）
-├── ARCHITECTURE.md       # 系统架构文档（进程模型 / 数据流 / 弹窗布局 / 协议）
-├── DEVELOPMENT.md        # 开发文档（构建环境 / 目录 / 版本规范 / 调试 / 发布清单）
-├── CHANGELOG.md          # 更新日志（按版本号逐条记录）
-└── (无需 xposed-api-stub.jar)  # 已改用 Maven 依赖 io.github.libxposed:api:102.0.0
+├── ARCHITECTURE.md       # 系统架构文档
+├── DEVELOPMENT.md        # 开发文档
+└── CHANGELOG.md          # 更新日志
 ```
 
-## 开发文档
+> **注意**：`src/` 是源码的**单一权威目录**，`app/src/main/java/` 下不重复存放代码。
+> 新增 `.kt` 文件请直接放入 `src/com/fxxkmoondrop/secret/`。
 
-项目在仓库根目录维护了多份开发文档，建议按需阅读：
+## 文档状态
 
-| 文档 | 内容 | 适用场景 |
+| 文档 | 内容 | 对本分支的适用性 |
 |---|---|---|
-| [ADAPTATION.md](ADAPTATION.md) | 设备适配说明：协议知识、踩坑经验、实测数据、BLE/9ECA 帧格式、ANC 设备码映射、连接策略 | 新增耳机适配、排查连接/协议问题时阅读 |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 系统架构：双进程模型、跨进程通信、核心模块、关键数据流、弹窗布局、协议架构与设计原则 | 理解项目整体设计、做较大改动前阅读 |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | 开发指南：构建环境与命令、签名与 EDF 作用域注入、目录结构、版本号规范、LSPosed 元信息、依赖清单、调试技巧、发布检查清单 | 本地编译、二次开发、提 MR 前检查 |
-| [CHANGELOG.md](CHANGELOG.md) | 更新日志：按 `alpha.x.y` 逐条记录的功能、修复与逆向进度 | 查看版本演进历史 |
+| [ADAPTATION.md](ADAPTATION.md) | 协议知识、踩坑经验、实测数据、BLE/9ECA 帧格式、ANC 设备码映射 | 协议部分**仍有效**；连接策略章节部分过时 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 进程模型、跨进程通信、弹窗布局、协议架构 | ⚠️ **部分过时** —— 撰写于 LSPosed 双进程形态，弹窗与 Hook 章节已不适用 |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | 构建环境、签名、目录结构、版本号规范、调试、发布清单 | 构建与版本号规范**仍有效**；模块元信息章节已不适用 |
+| [CHANGELOG.md](CHANGELOG.md) | 按 `alpha.x.y` 逐条记录 | ✅ 有效（本分支条目已补在文件顶部） |
+| [NOTICE.md](NOTICE.md) | 版权归属、许可证、**本分支的逐项修改声明** | ✅ 有效 |
+| [RELEASING.md](RELEASING.md) | 发版流程与 GPL-3.0 合规 checklist | ✅ 有效 |
 
-> 版本号格式采用 `alpha.x.y`：`x` 为里程碑、`y` 为迭代，`versionCode` 单调递增。详见 [DEVELOPMENT.md 版本号规范](DEVELOPMENT.md#版本号规范)。
+> 版本号格式沿用上游约定 `alpha.x.y`：`x` 为里程碑、`y` 为迭代，
+> `versionCode` 单调递增。
 
-## 致谢
+## 开源许可与致谢
 
-- [JingMatrix](https://github.com/JingMatrix) 及其维护的 [LSPosed](https://github.com/JingMatrix/LSPosed) / [Vector](https://github.com/JingMatrix/Vector) 框架：本项目的**界面与交互风格参考了 LSPosed Manager 的设计**，特此致谢；项目亦受益于 LSPosed 生态的工具链
-- [LSPlant](https://github.com/JingMatrix/LSPlant) 与 Xposed / LSPosed 社区
-- [lingbai-rong/PuddingPods](https://github.com/lingbai-rong/PuddingPods)：通过该项目的协议逆向文档，FxxkMoondrop 完成了对水月雨布丁 PUDDING（MD-TWS-056）的适配——包括 GAIA v4 over RFCOMM/SPP 连接方式、5 档 ANC 设备码映射、三路电量（含充电盒）读取、增益与指示灯控制协议
-- 各AI 协助进行开发
+本项目以 **[GNU GPL-3.0](LICENSE)** 授权发布。完整版权归属与修改声明见
+[NOTICE.md](NOTICE.md)，也可在 App 内 **设置 → 开源许可** 中查看。
+
+### 上游与致谢
+
+- **[bqj6666/FxxkMoondrop](https://github.com/bqj6666/FxxkMoondrop)** —— 本项目的上游。
+  上游完成了 GAIA / 9ECA0000 协议的逆向与设备适配，本分支的协议层几乎全部继承自上游。
+  **Copyright (C) 2026 bqj6666 及 FxxkMoondrop 贡献者。**
+- **[lingbai-rong/PuddingPods](https://github.com/lingbai-rong/PuddingPods)** —— 通过该项目的
+  协议逆向文档，完成了对水月雨布丁 PUDDING（MD-TWS-056）的适配（GAIA v4 over
+  RFCOMM/SPP、5 档 ANC 设备码、三路电量含充电盒、增益与指示灯控制协议）。
+- **[JingMatrix](https://github.com/JingMatrix)** 及其维护的 LSPosed 生态 ——
+  上游的界面与交互风格参考了 LSPosed Manager 的设计；本分支已移除 LSPosed 依赖，
+  但保留对上游设计来源的致谢。
+- 各 AI 工具协助开发。
+
+### 第三方组件
+
+App 运行时包含 AndroidX、Material Components、Kotlin 标准库与协程等 Apache-2.0 组件。
+完整清单、版本与版权信息见 [NOTICE.md](NOTICE.md) 第 6 节。
 
 ## 版本历史
 
-- **alpha2.41.6**：首次关闭弹窗后 GAIA 就绪不再二次弹窗——弹窗关闭时 PopupGate.markUserClosed() 登记设备（本连接断开前不再自动重弹），HalfSheet 关闭广播带设备名并刷新弹窗防重时间戳；断开自动清除登记，不影响下次连接与其他型号回归。
-- **alpha2.41.5**：Space Travel 2 映射写库 + 弹窗防重。设备库：Space Travel 2 加入 PROFILES（ANC 映射 `[1,2,4,3]`，与 GOLDEN AGES 2 一致），DcProfile 增益 `gainMap` 修正为 `[2,1,0]`（实测 0x00=高/0x01=中/0x02=低 反向）。弹窗防重：postShow 统一防重（弹窗还开着或距上次显示<12s 不弹新窗），弹窗关闭时 cancelPending() 取消排队——连上只弹一次，等 GAIA 就绪后同一弹窗刷新为可控制，或关闭后改在 App 操作。
-- **alpha2.41.4**：RFCOMM 帧切分重构 + 能力探测响应驱动降级——新增 GaiaRfcommFramer 流式状态机，SPP 流按官方 TransportProtocol 精确切帧（FF 帧按 Len 切、裸 PDU 按帧边界切、半截帧跨 burst 保留），修复设备响应双发时粘包错切/乱码；CapabilityProbe 新增 onFeatureResponseSeen/onBasicAlive，不回能力位图的设备靠真实回包驱动能力标记，BASIC cmd0（GET_GAIA_VERSION）一并处理；startProbes 8 秒节流防 RFCOMM 重连风暴探测循环叠加，TX 裸 PDU 路径零改动。
-- **alpha2.41.3**：运行时权限申请补 BLUETOOTH_SCAN——申请数组扩为 CONNECT+SCAN（与官方 App 一致），PermissionChecker 同时检测两者；修复 Space Travel 2 等 9ECA BLE 控制设备因缺 SCAN 权限抛 SecurityException、BLE 通道挂掉被迫回退 RFCOMM、GAIA 能力不完整导致降噪/增益无法调节的问题。
+本分支的变更记录在 [CHANGELOG.md](CHANGELOG.md) 顶部；上游历史见该文件后段。
 
-- **alpha2.41.2**：连接稳定性增强——MOCA 等 dual-mode 设备 RFCOMM/SPP 兜底。GaiaBleClient 单候选分支做 LE → TRANSPORT_AUTO → RFCOMM 三级升级兜底（默认，所有设备）；LE 与 TRANSPORT_AUTO 均失败（status=147）时主动尝试 RFCOMM/SPP，解决 MOCA（猫咖）等 LEE GATT 被 BR/EDR 挤掉无法建立 GAIA 控制通道的问题；新增 rfcommFallbackTried 标志防止 RFCOMM 失败刷屏；connect() 里 useRfcomm 已连时直接复用，避免 detect 轮询断开 RFCOMM。
-- **alpha2.41.1**：修复日志导出 EACCES（Permission denied）——部分 ColorOS 系统上 getExternalFilesDir 返回的 /Android/data/.../files/Download/logs/ 路径在写 ZIP 时被存储策略拦截，日志抓取报「保存失败」；LogCollector 打包目录改为应用内部 filesDir（绝对可写），导出链调整为 Root 复制公共根 → MediaStore 写入系统公共下载（Android 10+ 免存储权限）→ 兜底内部目录，确保日志 ZIP 任何 ROM / 有无 Root 都能保存并分享
-- **alpha2.41.0**：蓝讯系连接稳定性修复 + 太空漫游2（Space Travel 2，BT8932F）适配——GaiaBleClient 新增 lastConnectedAddr + transportAutoTried，dual-mode TWS 服务发现阶段被 LE 挤掉（status=147）时 transportFor 回退 TRANSPORT_AUTO，单候选断连记录地址延迟重连；AncProfileLib 新增 SPACE TRAVEL 2 DC 档案（无空间音频、三档增益、恒等映射）
-- **alpha2.40.1**：Fast Pair 弹窗「设置」按钮改为跳转系统蓝牙设备详情页（不再跳转软件主界面）；新增 resolveMoondropAddress() 从已配对设备动态匹配 Moondrop 耳机地址（不硬编码 MAC），用 :settings:show_fragment + device_address 打开系统蓝牙设备详情页；匹配不到时兜底回退原 MainActivity
-- **alpha2.40.0**：控制面板搬进蓝牙设备详情页——在Settings蓝牙设备详情注入降噪控制 + 功能控制面板；未连接时空间音频开关三重禁用（isEnabled+isClickable+isFocusable）；降噪控制标题 topMargin=dp(16) 不再贴卡片顶边；纯注入UI组件（ControlPanel/DeviceDetailsPanel/CtrlBus），不打BLE/Gaia单例、不动主界面链路
-- **alpha2.38.9**：借助 [PuddingPods](https://github.com/lingbai-rong/PuddingPods) 协议文档完成布丁 PUDDING（MD-TWS-056）适配——GAIA v4 over RFCOMM/SPP 连接、5 档 ANC（关闭/自适应/通透/抗风/基础降噪）、三路电量含充电盒、增益与指示灯控制；并修复 SettingsFragment 重复 `setContentView` 导致的弹窗自定义图标闪退
-- alpha2.38.7：弹窗电量文字恢复写进 GMS 原生 `subhead`（耳机名下方、图标上方），移除自绘 overlay + 硬编码坐标；仅 subhead 缺失时兜底自绘，位置从 `PopupProfile` 屏幕布局库读取
-- alpha2.38.5：修复弹窗电量显示丢失 + ANC 按钮无响应（模式条动态定位追踪 central_btn）
-- alpha2.38.4：弹窗图标+模式面板整体上抬 140px，给设置按钮腾出空间
-- alpha2.38.3：设置按钮完全克隆确定按钮 + 上方对齐
-- alpha2.38.2：新增 `PopupProfile` 数据类 + `PROFILE_61`/`PROFILE_63` 两档配置，按屏幕分辨率自动选档
-- alpha2.38：移除 PopupOverlay + 全部硬编码 UI 值修复
-- alpha2.37：弹窗设置按钮对齐 + DC 自定义设置
-- **alpha2.31**：Xposed 模块迁移至 **libxposed API 102**（适配 LSPosed ≥ 2.1.1）——`XposedEntry` 继承 `XposedModule`，全部 hook 改用 `module.hook().intercept{}`，`HookHelper` 纯反射替代 `XposedHelpers`，资源声明迁移至 `META-INF/xposed/{java_init.list,module.prop,scope.list}`，Maven 依赖替代本地 stub jar
-- alpha2.26.10：GET/SET 双向映射分离——GA2 固件读回 0-based 直传（0=关/1=降/2=透/3=抗），与 SET 的 1-based 枚举（1/2/4/3）独立档案映射；修复读回 0 时按钮状态卡死
-- **alpha2.26.9**：ANC 型号档案库 `AncProfileLib`——GA2 实测 1=关/2=降噪/3=抗风/4=透传，按设备名自动套用；未实测型号回退默认映射；自定义映射优先生效（仅 GAIA 路径，9ECA 蓝讯系不混用）
-- **alpha2.26.8**：连接修复——仅扫描确认的 LE 地址才持久化，连接成功先刷新 GATT 缓存（对齐官方 refreshDeviceCache）
-- **alpha2.26.7**：回退 UNKNOWN→AudioCuration 违规链——「未知/未就绪」不再误发跨路径命令
-- **alpha2.26.2**：ANC 按钮映射可配置化——设置页自定义设备码（0-5），默认 AC 1-based [1,2,3,4]
-- **alpha2.26**：降噪控制重构后按钮错乱修复——`fetchAncMode` 真正改用 `cmd=3(GET_MODE)`，官方面板/主界面补齐第 4 模式「抗风」
-- **alpha2.25**：能力探测回退 cmd=41→3——`fetchAncMode` 的 AudioCuration 路径改读 `cmd=3(GET_MODE)`（GA2 对 cmd=41 回包不稳），已装机验证
-- **alpha2.24**：官方 App 逆向证据落地——GA2 走 ANC_V2(0x20)，按回包 feature 判定 ANC 路径不硬编码型号
-- **alpha2.23**：降噪刷新「跳回关闭」修复——ANC 路径恒等映射 + ancPath 显式化 + 降噪读取改用 cmd=41(GET_CURRENT_ANC_SWITCH_CONF)
-- **alpha2.22**：取消乐观更新 + 官方高通协议(AudioCuration)落地——能力位图截断检测、能力探测终态、主动只读探测、ANC 三态广播、cachedLe 绑设备名防串扰
-- **alpha2.21**：连接锁到已学习 LE 地址，GA2 开盖 1.8s 秒连不再 12s 超时轮换
-- **alpha2.20**：已学习 LE 地址优先于 bonded 主地址，避免拿 PUBLIC 地址走 LE 后台等广播
-- **alpha2.19**：修复降噪控制“时好时坏”——能力探测标志永不重置导致 `ancPath` 卡死在 -1，现改为断连与每次新 GATT 会话均重置并超时自愈重发
-- **alpha2.18**：修复"耳机已断开仍显示已连接"的假连接问题（陈旧缓存作废 / 双地址自我反馈防护）
-- **alpha2.17**：修复 GA2（DUAL）连接不上——按名称扫描真实 LE 地址，实现自愈闭环
-- **alpha2.16**：接入 9ECA0000 完整协议客户端（音源切换 / EQ / MIC / SN），全链路运行日志
-- **alpha2.15**：跨型号适配 + 官方 App 逆向证据补充
-- **alpha2.14**：开源发布（GitHub）基础版
-- **alpha2.13**：Kotlin 迁移 28/28 完成（纯 Kotlin 源码）；修复设置 / 关于页标题与状态栏重叠；修复切换 AMOLED 触发 recreate 后页面丢失；Gradle + AGP 工程化完成；clean 全量构建验证通过
-- **alpha2.12**：M3 三页 Fragment 架构（主页 / 设置 / 关于）
-- **alpha2.0 及以前**：单体 Activity + 旧打包链（历史版本不在本仓库）
+- **alpha2.48**：GitHub 分发收尾 —— 新增 `NOTICE.md`（修改声明）、`RELEASING.md`
+  （发版合规清单）与 App 内「开源许可」页；README 全面改写；清理真实 MAC 等隐私信息；
+  删除 LSPosed 模块残留元数据与 workflow
+- **alpha2.47**：`pollConnected` 失败落 `AppLog`；断开差集按设备族去重，
+  修复 `GAIA disconnected:` 空地址重复断开
+- **alpha2.46**：修复 GAIA 连接每 10~11 秒被自行掐断一次的抖动；后台监听开关
+  一次性迁移；补齐 release 签名链；产出可发布 APK
+- **alpha2.45**：`profile proxy` 注册自愈重试；广播兜底记录设备；无名设备按设备族认领
+- **alpha2.44**：修复连接后约 20 秒才出现通知控件（LE 地址解析错选 LE Audio 绑定）
+- **alpha2.43**：通知加入空间音频开关与追踪档位；应用改名为 **Mooncontroller**；
+  替换启动图标；优化 GAIA 首连时延
+- **alpha2.42**：**移除 LSPosed/Xposed 形态**，转为未 root 可用的纯 App 架构；
+  删除 Fast Pair 弹窗与系统蓝牙详情页注入；新增常驻通知控制中心
+- 更早版本见 [CHANGELOG.md](CHANGELOG.md) 与上游仓库
 
 ## 免责声明
 
-本项目仅供学习与研究 Android 逆向与蓝牙协议使用，请勿用于任何商业用途或侵犯他人权益的行为。使用本项目造成的一切后果由使用者自行承担。
+本程序按「原样」提供，不附带任何明示或默示的担保。
+本项目**仅供学习与研究** Android 逆向与蓝牙协议使用，**请勿用于任何商业用途**
+或侵犯他人权益的行为。使用本项目造成的一切后果由使用者自行承担。
+
+如需将本项目用于商业目的，请先自行联系上游作者取得明确许可 —— 详见
+[NOTICE.md](NOTICE.md) 第 8 节。

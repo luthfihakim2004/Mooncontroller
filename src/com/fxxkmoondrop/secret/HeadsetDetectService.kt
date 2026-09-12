@@ -75,7 +75,7 @@ class HeadsetDetectService : Service() {
         fun noteDisconnectedDevice(addr: String?) {
             if (addr == null) return
             val cur = sLastConnectedAddr ?: return
-            // 同一副耳机在系统里会有 BR/EDR 与 LE 两个地址，前三段相同（如 24:01:30:B5:xx:xx）。
+            // 同一副耳机在系统里会有 BR/EDR 与 LE 两个地址，前三段相同（如 AA:BB:CC:11:xx:xx）。
             // 断开广播带来的可能是「另一个」地址，只比全等会漏掉，记录不清就会一直兜底成"仍在线"。
             val same = cur.equals(addr, ignoreCase = true) ||
                     (cur.length >= 12 && addr.length >= 12 &&
@@ -587,7 +587,7 @@ class HeadsetDetectService : Service() {
 
             // 断开时断开 GAIA 直连并清缓存
             // alpha2.46: 差集必须按「设备族」比，不能比完整地址。同一副耳机在
-            // BR/EDR(B5:35:50) 与 LE(B5:60:50) 两个地址间摆动，而 profile 探测与广播兜底
+            // BR/EDR(AA:BB:CC:11:22:33) 与 LE(AA:BB:CC:11:33:44) 两个地址间摆动，而 profile 探测与广播兜底
             // 报的地址并不总是同一个 —— 按全等比较会把「这一轮换了地址」误判成
             // 「设备断开了」，于是对刚建立的 GAIA 调 disconnect()，自己把自己掐断。
             val nowFamilies = HashSet<String>()

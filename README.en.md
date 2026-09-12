@@ -1,198 +1,292 @@
-# FxxkMoondrop
+# Mooncontroller
 
-> Author: [bqj6666](https://github.com/bqj6666) ｜ Version: **alpha2.41.6** (versionCode 280) ｜ License: **GPL-3.0** (see [LICENSE](LICENSE))
+> **Language**：[简体中文](README.md) ｜ [English](README.en.md)
 
-Moondrop Bluetooth earbud assistant: automatically shows a **Fast Pair card** when the earbuds connect, and talks to the earbuds directly over **GAIA BLE** to read status and control noise cancellation. The project itself is an **LSPosed / Xposed module**.
+> **Mooncontroller** ｜ A fork of [FxxkMoondrop](https://github.com/bqj6666/FxxkMoondrop)
+> ｜ Version: **alpha2.48** (versionCode 288) ｜ License: **[GPL-3.0](LICENSE)**
 
-> **AI vibe-coding notice**: Part of the application code was **assisted by AI**. The code has been manually reviewed and verified on real devices, but may still contain logic errors, security flaws, or compatibility issues. **Please review the code carefully before use**; use at your own risk.
+> ## ⚠️ Unofficial project
 >
-> **Reverse-engineering notice**: This project controls earbuds and reads status by leveraging the private interfaces of the Moondrop App (`com.moondroplab.moondrop.moondrop_app`), **for study and research purposes only**. The project does **not** contain any code, resources, or decompiled artifacts from the Moondrop App; all hook target class names are referenced only as strings. Do not use for commercial purposes; use at your own risk.
+> This is a **third-party, unofficial project**. It is **not affiliated with,
+> endorsed by, sponsored by, or connected to Moondrop** or any of its affiliates.
+> "Moondrop" and product model names are trademarks of their respective owners and
+> are used here **only for descriptive reference**. This project contains **no code,
+> assets, or decompiled artifacts** from the official Moondrop app.
+
+> **AI-assisted development notice**: Parts of this project were **written with AI
+> assistance**. The code has been human-reviewed and tested on real hardware, but
+> logical errors, security flaws, or compatibility issues may remain. **Please review
+> the code before use.** Use at your own risk.
+>
+> **Reverse-engineering notice**: This project drives the earbuds through the private
+> Bluetooth protocols used by the official Moondrop app
+> (`com.moondroplab.moondrop.moondrop_app`) — Qualcomm **GAIA** and Moondrop's
+> proprietary **`9ECA0000`** — **for study and research purposes only**.
+
+---
+
+## What is this
+
+**Mooncontroller** is an **Android companion app for Moondrop Bluetooth earbuds**.
+When the earbuds connect, the app talks to them directly over the **GAIA BLE
+protocol** to read left/right battery levels and control ANC and spatial audio, and
+keeps a **persistent notification control center** in the status bar.
+
+### Key differences from upstream FxxkMoondrop
+
+| | Upstream FxxkMoondrop | **This fork (Mooncontroller)** |
+|---|---|---|
+| Project form | LSPosed / Xposed **module** + companion app | **Plain app** |
+| Root / LSPosed required | **Yes** (enable in LSPosed and pick scopes) | **No — not required at all** |
+| Google Play services required | Yes (hooks GMS BLE scanning + popup) | **No** |
+| On-connect interaction | Google Fast Pair **half-sheet popup** | **Persistent notification control center** |
+| System Bluetooth page injection | Yes (hooks `com.android.settings`) | No — removed |
+| "About" page | Yes | Removed (replaced by an in-app "Open-source licenses" page) |
+| Package name | `com.fxxkmoondrop.secret` | **Unchanged**: `com.fxxkmoondrop.secret` |
+
+> Because the package name is unchanged, **the two builds cannot coexist**: they are
+> signed with different keys, so installing this over the upstream build fails with
+> `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Uninstall the old build first. This app sets
+> `allowBackup=false`, so **uninstalling wipes its data** (including the learned
+> earbud LE-address cache).
 
 ---
 
 ## Features
 
-- **Bluetooth monitoring + GAIA direct connection**: BLE GATT direct connection to the earbuds, reads left/right battery levels, controls noise cancellation.
-- **ANC model profile library**: `AncProfileLib` automatically applies tested device-code mappings by device name (e.g., GA2 tested 1=OFF / 2=ANC / 3=Wind / 4=Transparency); untested models fall back to the default mapping; custom mappings in Settings take precedence.
-- **FastPairHook (LSPosed module, injected into Google Play services)**: leverages GMS's BLE scanning to dynamically discover the earbud's LE address and push it to the app.
-- **Self-healing loop**: no cache → REQ scan → GMS push → connection success writes back to file / SP → instant reconnect next time; address changes trigger automatic rediscovery (**fully dynamic address discovery, zero hardcoding**).
-- **Popup mode**: Google Fast Pair half-sheet popup (injected into GMS's HalfSheetActivity); the popup "Settings" button jumps to the system Bluetooth device detail page.
-- **System Bluetooth device detail injection (LSPosed)**: hooks `com.android.settings`' Bluetooth device detail page (`BluetoothDeviceDetailsFragment`) to inject a noise-cancellation + function-control panel (spatial audio / tracking / gain / LED) that you can adjust directly on the settings screen; function toggles are auto-disabled when disconnected.
-- **Extended device control (DC)**: spatial audio / head tracking / gain / LED control; the panel is the device-detail injection described above, with device-code mappings supplied by `AncProfileLib.DcProfile` per model.
-- **Three-protocol auto-detection**: GAIA V3 (BLE) / GAIA V4 (RFCOMM/SPP, PUDDING) / Moondrop private 9ECA0000 auto-routing; falls back to RFCOMM/SPP when BLE fails on dual-mode devices.
-- **9ECA private protocol client**: source switching / EQ / MIC / SN (reuses the same GATT connection, coexists with GAIA).
-- **Material 3 UI**: home page (hero card + status panel + ANC buttons), settings page (Appearance / General / Behavior, follows system dark/light + Material You dynamic color), about page; all using Material 3 components.
-- **Permission check** (full secondary screen): Bluetooth / Notifications / Overlay / Battery whitelist / Root / FastPairHook / GAIA direct — 7 real-time checks, one-tap jump to fix when missing.
-- **Log capture** (device adaptation): one-tap collect system info / app settings / Bluetooth / runtime environment / logcat — five categories packaged as a ZIP.
-- **Root force keep-alive**, auto-start on boot, background hide (optional toggles).
-- **Display-layer language switching (Chinese/English)**: language preference (Follow system / Chinese / English); main-screen tabs, settings items, ANC panel, log popup, and permission-check page text follow the language; exposed via an exported ContentProvider for the GMS popup to read cross-process.
+- **Bluetooth monitoring + direct GAIA link** — connects to the earbuds over BLE GATT,
+  reads battery levels, controls ANC
+- **Persistent notification control center** — a resident status-bar notification showing
+  battery, ANC mode switching (Off / ANC / Wind noise / Transparency) and **spatial
+  audio** (on-off + 3 tracking levels); tap to open the app
+- **Notification display settings page** — choose which categories appear in the
+  notification: device name / battery detail / ANC shortcut buttons / spatial audio
+- **On-device BLE self-scanning** — discovers the earbuds' LE address without any hook
+  and connects directly; re-discovers automatically when the address changes
+  (**fully dynamic address discovery**)
+- **ANC profile library** (`AncProfileLib`) — applies empirically measured device-code
+  mappings by device name (e.g. GA2: 1=Off/2=ANC/3=Wind/4=Transparency), falling back to
+  defaults for unverified models; custom mappings can be set in Settings and take
+  priority
+- **Extended device control (DC)** — spatial audio / head tracking / gain / LED, with
+  per-model mappings from `AncProfileLib.DcProfile`
+- **Automatic three-protocol detection** — GAIA V3 (BLE) / GAIA V4 (RFCOMM/SPP, e.g.
+  PUDDING) / Moondrop proprietary `9ECA0000`, routed automatically; dual-mode devices
+  fall back to RFCOMM/SPP when BLE fails
+- **9ECA proprietary client** — audio source switching / EQ / MIC / serial number
+  (shares the same GATT connection, coexists with GAIA)
+- **Non-root keep-alive and auto-start** — boot receiver + 30-second heartbeat +
+  battery-whitelist guidance; an optional "Root force keep-alive" exists but is not
+  needed
+- **Permission check page** — live status for Bluetooth permission, notification
+  permission, battery-optimization whitelist, background service, Root environment and
+  the GAIA direct link (**6 items**), each with a one-tap fix
+- **Log capture** — bundles system info, app settings, Bluetooth state, environment,
+  logcat and in-app logs into a ZIP for reporting device-adaptation issues
+- **Material 3 UI** — Overview page (status dot + hero card + battery panel + ANC
+  controls) and Settings page; follows system light/dark, Material You dynamic color,
+  optional AMOLED pure black
+- **Chinese / English switching** — language preference (System / Chinese / English)
+  applies to the UI and notification text
+- **Simulation mode** — "Simulate connect / disconnect" in Settings lets you preview the
+  notification without real earbuds
 
 ## Screenshots
 
-| Overview | Settings | About | Fast Pair Popup |
-|---|---|---|---|
-| ![Home](screenshots/home.png) | ![Settings](screenshots/settings.png) | ![About](screenshots/about.png) | ![Fast Pair](screenshots/fastpair.png) |
+> ⚠️ The screenshots in this repo were taken from the **upstream** build and **differ**
+> from this fork (upstream has an "About" tab and a top run-status banner; this fork has
+> removed the former and replaced the latter with a small dot in the top-left corner).
 
-## Tech Stack
+| Overview | Settings |
+|---|---|
+| ![Overview](screenshots/home.png) | ![Settings](screenshots/settings.png) |
 
-| Item | Description |
+## Tech stack
+
+| Item | Value |
 |---|---|
 | Language | **Kotlin** |
-| Build chain | Gradle 8.9 (fixed wrapper) + AGP 8.5.2 + Kotlin 1.9.22 |
-| UI | Material 3, `Theme.Material3.DayNight.NoActionBar` + dynamic color, three-page Fragment architecture |
-| Module | libxposed API 102 (LSPosed ≥ 2.1.1, scope `com.google.android.gms;com.android.settings`) |
-| Package | `com.fxxkmoondrop.secret` |
+| Build chain | Gradle 8.9 (pinned wrapper) + AGP 8.5.2 + Kotlin 1.9.22, JDK 17 |
+| UI | Material 3, `Theme.Material3.DayNight.NoActionBar` + dynamic color, two-tab Fragment architecture |
+| min / target SDK | minSdk 26 (Android 8.0) / targetSdk 36 |
+| Package name | `com.fxxkmoondrop.secret` |
+| Runtime dependencies | AndroidX + Material Components + Kotlin stdlib/coroutines only (**no third-party SDKs**) |
 
-## Build
+## Building
 
 ```bash
-./gradlew :app:assembleRelease -PfxxkKeypass=<signing password>
+# 1) Prepare a release keystore (not included in the repo)
+keytool -genkeypair -v -keystore app2.keystore -alias fxxk \
+  -keyalg RSA -keysize 2048 -validity 10000
+
+# 2) Release build (store password passed as a Gradle property)
+./gradlew :app:assembleRelease -PfxxkKeypass=<store-password>
+# Output: app/build/outputs/apk/release/app-release.apk
+
+# Or a debug build (no keystore needed)
+./gradlew :app:assembleDebug
 ```
 
-- Output: `app/build/outputs/apk/release/app-release.apk`
-- Gradle `packaging.merges` automatically merges `META-INF/xposed/*` (`java_init.list` / `module.prop` / `scope.list`), and the APK is signed after building.
-- Provide your own signing key; pass the password via `-PfxxkKeypass=` during build.
+**On Windows**:
+
+```powershell
+$env:JAVA_HOME="C:\Program Files\Zulu\zulu-17"
+$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
+.\gradlew.bat :app:assembleDebug
+```
+
+> The first build needs `build-tools;34.0.0` and `platforms;android-34`. If you install
+> build-tools manually, note that the extracted directory must be named `34.0.0`.
+
+- Signing: `signingConfigs.release` in `app/build.gradle.kts` reads `app2.keystore`; the
+  password comes from the `FXXK_KEYPASS` environment variable or the `-PfxxkKeypass=`
+  Gradle property (CI uses repository secrets)
+- Release procedure and compliance checklist: [RELEASING.md](RELEASING.md)
 
 ## Installation
 
-1. Install the APK.
-2. In **LSPosed**, enable it and check the scope `com.google.android.gms` (optionally `com.android.settings`).
-3. Grant Bluetooth / Notification / Overlay permissions (the Settings → "Check permissions" page can jump to fix them in one tap).
-4. The popup defaults to the Google Fast Pair half-sheet; you can also switch to the app's built-in floating card in Settings.
+1. Download and install the APK (you may need to allow "install unknown apps")
+2. Open the app and go to **Settings → Check permissions**, then grant:
+   - **Bluetooth** permissions (required: `BLUETOOTH_CONNECT` + `BLUETOOTH_SCAN`)
+   - **Notification** permission (needed for the persistent control center)
+   - **Battery-optimization whitelist** (otherwise the system may kill background
+     monitoring when the screen is off)
+3. Open the earbuds case; the app discovers and connects automatically and the
+   persistent notification appears
 
-> ## Need more real-device testing;
+> **No Root, no LSPosed, no Google Play services required.**
+
+Some Chinese OEM ROMs (ColorOS / MIUI / HyperOS, etc.) aggressively freeze background
+processes. If the earbuds connect but the app doesn't reconnect automatically, enable
+**"Allow background activity" / "Autostart" / "Unrestricted battery"** for this app, and
+turn on **Settings → Keep-alive & Auto-start → Stay resident when idle** inside the app.
+
+> ## More real-device testing is needed
 >
-> The **theoretically supported** and **unknown** models in the table below are mostly chip-level inferences and have not all been verified on real devices. If you own the corresponding earbuds, you are welcome to **connect them once and report the result to [Issues](https://github.com/bqj6666/FxxkMoondrop/issues)**.
+> Most "theoretically supported" and "unknown" models below are inferred at the chip
+> level and have not been verified individually. If you own one of them, please
+> **connect once and report the result in
+> [Issues](https://github.com/YOUR_GITHUB_USER/Mooncontroller/issues)**.
 
-## Supported Devices
+## Supported devices
 
-> Compatibility is determined based on the **Bluetooth transport layer and service fingerprint**, not the model name:
-> - Earbud exposes Qualcomm **GAIA service** via BLE GATT → uses GAIA V3 protocol
-> - Earbud exposes Qualcomm **GAIA service** via Classic BT RFCOMM/SPP → uses GAIA V4 protocol (e.g., PUDDING)
-> - Earbud exposes Moondrop private **`9ECA0000` service** → uses the private protocol (audio source switch / EQ / MIC / SN)
+> Compatibility is determined by **Bluetooth transport and service fingerprints**, not
+> by model name:
 >
-> Therefore, as long as the main controller is **Qualcomm QCC** or **Bluetrum**, it should theoretically be connectable.
+> - Earbuds exposing Qualcomm **GAIA** over BLE GATT → GAIA V3
+> - Earbuds exposing Qualcomm **GAIA** over Classic BT RFCOMM/SPP → GAIA V4 (e.g. PUDDING)
+> - Earbuds exposing Moondrop's proprietary **`9ECA0000`** service → proprietary protocol
+>   (audio source / EQ / MIC / serial number)
+>
+> So any earbud whose SoC is **Qualcomm QCC** or **Bluetrum (中科蓝讯)** should work in
+> principle.
 
-| Status | Earbud Model | SoC / Protocol | Evidence |
+| Status | Model | SoC / protocol | Basis |
 |---|---|---|---|
-| Tested | 梦回2 / Golden Ages 2 (GA2) | TWS-01 custom SoC (GAIA) | Verified on real device (ANC device codes 1=OFF / 2=ANC / 3=Wind / 4=Transparency stored) |
-| Theoretically supported | 爱丽丝 ALICE | QCC5151 (GAIA) | Chip-level support |
-| Theoretically supported | 火花 SPARKS | QCC3040 (GAIA) | Chip-level support |
-| Theoretically supported | 旅行者 VOYAGER (neckband) | QCC5144 (GAIA) | Chip-level support |
-| Theoretically supported | 梦回1979 / Golden Ages | Same platform & SoC as GA2 (GAIA) | Chip-level support |
-| Theoretically supported | 猫饼 NEKOCAKE | BT8922E (9ECA) | Chip-level support |
-| Tested | 太空漫游2 / Space Travel 2 | BT8932F (9ECA) | Verified on real device (ANC device codes 1=OFF/2=ANC/3=Wind/4=Transparency; gain codes 0=High/1=Mid/2=Low stored) |
-| Theoretically supported | 音乐胶囊 PILL | BT8932F (9ECA) | Chip-level support |
-| Theoretically supported | 超声波 ULTRASONIC | BT8952F (9ECA) | Chip-level support |
-| Theoretically supported | 知更鸟 Robin | BT8952F (9ECA) | Chip-level support |
-| Unknown | 太空漫游 / Space Travel (gen 1) | Suspected Bluetrum (model unconfirmed) | Pending real-device test |
-| Unknown | 猫咖 MOCA | Suspected Bluetrum (BT 5.4 / LC3 characteristics) | Pending real-device test |
-| Unknown | 方糖 BLOCK | Suspected Bluetrum BT8922 family | Pending real-device test |
-| Tested | 布丁 PUDDING (MD-TWS-056) | Domestic SoC (GAIA V4, RFCOMM/SPP) | Adapted via [PuddingPods](https://github.com/lingbai-rong/PuddingPods) protocol docs; 5-level ANC + triple-battery + gain + indicator |
-| Unknown | 太空漫游2 ULTRA | Domestic SoC (model not public) | Pending real-device test |
-| Unknown | 羽翼 EDGE / EDGE2 | Domestic SoC (model not public) | Pending real-device test |
+| Verified | Golden Ages 2 (GA2) | TWS-01 custom SoC (GAIA) | Tested (ANC codes 1=Off/2=ANC/3=Wind/4=Transparency) |
+| Theoretical | ALICE | QCC5151 (GAIA) | Chip-level |
+| Theoretical | SPARKS | QCC3040 (GAIA) | Chip-level |
+| Theoretical | VOYAGER (neckband) | QCC5144 (GAIA) | Chip-level |
+| Theoretical | Golden Ages (1979) | Same platform as GA2 (GAIA) | Chip-level |
+| Theoretical | NEKOCAKE | BT8922E (9ECA) | Chip-level |
+| Verified | Space Travel 2 | BT8932F (9ECA) | Tested (ANC 1/2/3/4; gain 0=High/1=Mid/2=Low) |
+| Theoretical | PILL | BT8932F (9ECA) | Chip-level |
+| Theoretical | ULTRASONIC | BT8952F (9ECA) | Chip-level |
+| Theoretical | Robin | BT8952F (9ECA) | Chip-level |
+| Unknown | Space Travel (1st gen) | Suspected Bluetrum | Needs testing |
+| Unknown | MOCA | Suspected Bluetrum (BT 5.4 / LC3) | Needs testing |
+| Unknown | BLOCK | Suspected BT8922 series | Needs testing |
+| Should work | PUDDING (MD-TWS-056) | Domestic SoC (GAIA V4, RFCOMM/SPP) | Adapted using the [PuddingPods](https://github.com/lingbai-rong/PuddingPods) protocol docs; 5-level ANC + 3-way battery + gain + LED |
+| Unknown | Space Travel 2 ULTRA | Domestic SoC (undisclosed) | Needs testing |
+| Unknown | EDGE / EDGE2 | Domestic SoC (undisclosed) | Needs testing |
 
-- **Tested**: verified by the developer on a real device.
-- **Theoretically supported**: the SoC is confirmed and the protocol side auto-detects, but not every one has been run through on a real device.
-- **Unknown**: the SoC is not public or suspected to be Bluetrum family; connect the earbuds and check the log's GATT fingerprint (`GAIA` / `9ECA0000`) to confirm.
-
----
-
-## Google Fast Pair Service Popup Adaptation
-
-> **The Fast Pair popup depends on a complete Google Play Services (GMS) installation**; whether it appears depends on the **completeness of your system's GMS**, not the earbud model. The module itself does not need to install GMS components separately.
-
-| System | Fast Pair Popup | Description |
-|---|---|---|
-| Tested | AOSP-like / stock (full GMS) | Fully functional |
-| Requires extra module | ColorOS (OPPO / realme / OnePlus) | Needs [oplus-cn2global (Magisk module)](https://github.com/AndroPlus-org/magisk-module-oplus-cn2global) + [Luckytool (Xposed, unblock GMS restrictions)](https://github.com/Xposed-Modules-Repo/com.luckyzyx.luckytool) for the Fast Pair popup to work |
-| Pending test | Other systems | Any system with full GMS should theoretically work (not yet verified one by one) |
-
----
-
-## Directory Structure
+## Repository layout
 
 ```
-FxxkMoondrop-repo/
-├── app/                  # Gradle app module (sourceSets point to ../src)
-│   └── src/main/         # res / AndroidManifest.xml / resources/META-INF/xposed
-├── src/                  # All Kotlin source (com.fxxkmoondrop.secret)
-├── screenshots/          # UI screenshots used in the README
+Mooncontroller/
+├── app/                  # Gradle application module (sourceSets point to ../src)
+│   └── src/main/         # AndroidManifest.xml / res / assets
+├── src/                  # All Kotlin / Java sources (package com.fxxkmoondrop.secret)
+├── screenshots/          # Screenshots used by the README (taken from upstream)
 ├── gradle/               # Gradle wrapper (8.9)
-├── build.gradle.kts      # AGP 8.5.2 + Kotlin 1.9.22 (apply false)
-├── settings.gradle.kts   # Module declarations and repositories
-├── tools/                # Build helper scripts (post_edf.py: EDF injection + re-sign)
-├── ADAPTATION.md         # Device adaptation notes (protocol knowledge / pitfalls / test data)
-├── ARCHITECTURE.md       # System architecture doc (process model / data flow / popup layout / protocol)
-├── DEVELOPMENT.md        # Development doc (build env / directories / versioning / debugging / release checklist)
-├── CHANGELOG.md          # Changelog (recorded version by version)
-└── (no xposed-api-stub.jar needed)  # Now uses Maven dependency io.github.libxposed:api:102.0.0
+├── NOTICE.md             # Copyright, license and modification notice
+├── RELEASING.md          # Release compliance checklist
+├── ADAPTATION.md         # Device adaptation notes
+├── ARCHITECTURE.md       # Architecture document
+├── DEVELOPMENT.md        # Development guide
+└── CHANGELOG.md          # Changelog
 ```
 
-## Development Docs
+> `src/` is the **single authoritative source directory** — code is not duplicated under
+> `app/src/main/java/`. Add new `.kt` files directly under
+> `src/com/fxxkmoondrop/secret/`.
 
-The project maintains several development docs in the repo root; read as needed:
+## Documentation status
 
-| Doc | Content | When to read |
+| Document | Content | Applicability to this fork |
 |---|---|---|
-| [ADAPTATION.md](ADAPTATION.md) | Device adaptation: protocol knowledge, pitfalls, test data, BLE/9ECA frame formats, ANC device-code mapping, connection strategy | When adding earbud support or troubleshooting connection/protocol issues |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture: dual-process model, cross-process communication, core modules, key data flows, popup layout, protocol architecture & design principles | To understand the overall design, before major changes |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | Dev guide: build env & commands, signing & EDF scope injection, directory structure, version numbering, LSPosed metadata, dependency list, debugging tips, release checklist | Before local compilation, secondary development, or submitting a PR |
-| [CHANGELOG.md](CHANGELOG.md) | Changelog: features, fixes, and reverse-engineering progress recorded per `alpha.x.y` | To review version history |
+| [ADAPTATION.md](ADAPTATION.md) | Protocol notes, pitfalls, measurements, BLE/9ECA frame formats, ANC code maps | Protocol sections **still valid**; connection-strategy sections partly outdated |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Process model, IPC, popup layout, protocol architecture | ⚠️ **Partly outdated** — written for the LSPosed dual-process form; popup/hook sections no longer apply |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Build environment, signing, layout, versioning, debugging, release checklist | Build & versioning **still valid**; module metadata sections no longer apply |
+| [CHANGELOG.md](CHANGELOG.md) | Per-version entries | ✅ Valid (fork entries added at the top) |
+| [NOTICE.md](NOTICE.md) | Copyright, license, **itemized modification notice for this fork** | ✅ Valid |
+| [RELEASING.md](RELEASING.md) | Release procedure + GPL-3.0 compliance checklist | ✅ Valid |
 
-> Version format is `alpha.x.y`: `x` is the milestone, `y` is the iteration, `versionCode` increases monotonically. See [DEVELOPMENT.md versioning](DEVELOPMENT.md#versioning).
+## License and credits
 
-## Acknowledgments
+Released under the **[GNU GPL-3.0](LICENSE)**. Full copyright and modification notices
+are in [NOTICE.md](NOTICE.md), and also viewable in-app under
+**Settings → Open-source licenses**.
 
-- [JingMatrix](https://github.com/JingMatrix) and the maintained [LSPosed](https://github.com/JingMatrix/LSPosed) / [Vector](https://github.com/JingMatrix/Vector) framework: the project's **UI and interaction style references LSPosed Manager's design**; thanks for that. The project also benefits from the LSPosed ecosystem toolchain.
-- [LSPlant](https://github.com/JingMatrix/LSPlant) and the Xposed / LSPosed community.
-- [lingbai-rong/PuddingPods](https://github.com/lingbai-rong/PuddingPods): via that project's protocol reverse-engineering docs, FxxkMoondrop completed adaptation for Moondrop PUDDING (MD-TWS-056) — including GAIA v4 over RFCOMM/SPP, 5-level ANC device-code mapping, triple-battery (incl. charging case) reading, and gain & indicator control protocols.
-- Various AIs assisted in development.
+### Upstream and credits
 
-## Version History
+- **[bqj6666/FxxkMoondrop](https://github.com/bqj6666/FxxkMoondrop)** — the upstream
+  project. Upstream reverse-engineered the GAIA / 9ECA0000 protocols and built the device
+  profiles; this fork inherits nearly all of its protocol layer.
+  **Copyright (C) 2026 bqj6666 and FxxkMoondrop contributors.**
+- **[lingbai-rong/PuddingPods](https://github.com/lingbai-rong/PuddingPods)** — its
+  protocol documentation enabled PUDDING (MD-TWS-056) support.
+- **[JingMatrix](https://github.com/JingMatrix)** and the LSPosed ecosystem — upstream's
+  UI style was inspired by LSPosed Manager; this fork removed the LSPosed dependency but
+  keeps the credit.
+- Various AI tools assisted development.
 
-- **alpha2.41.6**: No second popup after first close once GAIA becomes ready — PopupGate.markUserClosed() registers the device on popup close (suppresses auto re-show until this connection disconnects); the half-sheet close broadcast carries the device name and refreshes the popup anti-repeat timestamp; the registration is cleared on disconnect, so the next connection and other models are unaffected.
-- **alpha2.41.5**: Space Travel 2 mapping written to device DB + popup de-dup. Device DB: Space Travel 2 added to PROFILES (ANC mapping `[1,2,4,3]`, matching GOLDEN AGES 2); DcProfile gain `gainMap` fixed to `[2,1,0]` (device codes are reversed: 0x00=High/0x01=Mid/0x02=Low). Popup de-dup: postShow now suppresses a new sheet when one is already showing or the last show was under 12s ago, and cancels the queued popup on sheet close — it shows once, refreshes to controllable once GAIA is ready (or you close it and use the app).
-- **alpha2.41.4**: RFCOMM frame-framing rework + response-driven capability fallback — new GaiaRfcommFramer streaming state machine cuts the SPP stream per the official TransportProtocol (FF frames by Len field, bare PDUs by frame boundary, partial frames retained across bursts), fixing mis-split frames and garbled device-info strings when devices double-send responses; CapabilityProbe gains onFeatureResponseSeen/onBasicAlive so devices that never return the capability bitmap get capability flags driven by real responses (BASIC cmd0 GET_GAIA_VERSION handled too); startProbes is throttled to one full probe per 8s to prevent probe loops stacking during RFCOMM reconnect storms. TX path unchanged (bare PDU), so verified devices like GA2/Pudding behave exactly the same.
-- **alpha2.41.3**: Runtime permission request now includes BLUETOOTH_SCAN — the request array is expanded to CONNECT+SCAN (matching the official app) and PermissionChecker checks both; fixes 9ECA BLE-control devices like Space Travel 2 where a missing SCAN permission threw SecurityException, killed the BLE channel, forced RFCOMM fallback and left GAIA capabilities incomplete (ANC/gain could not be adjusted).
+### Third-party components
 
-- **alpha2.41.2**: Connection-stability boost — RFCOMM/SPP fallback for dual-mode devices like MOCA. GaiaBleClient single-candidate branch now upgrades LE → TRANSPORT_AUTO → RFCOMM (default, all devices); when both LE and TRANSPORT_AUTO fail (status=147) it actively tries RFCOMM/SPP to fix devices like MOCA whose LEE GATT is dropped by BR/EDR and cannot establish the GAIA control channel; adds an rfcommFallbackTried flag so RFCOMM failure does not spam, and connect() reuses an established RFCOMM (useRfcomm && connected) to avoid detect polling disconnecting it.
-- **alpha2.41.1**: Fix log export EACCES (Permission denied) — on some ColorOS builds getExternalFilesDir returns a /Android/data/.../files/Download/logs/ path blocked by storage policy when writing the ZIP, so log capture failed with "Save failed"; LogCollector now packages into app internal filesDir (always writable) and exports via Root → MediaStore public Downloads (Android 10+, no storage permission) → internal dir fallback, so the log ZIP saves on any ROM with or without Root
-- **alpha2.41.0**: Bluetrum-side connection stability fixes + Space Travel 2 (BT8932F) adaptation — GaiaBleClient adds lastConnectedAddr + transportAutoTried, transportFor falls back to TRANSPORT_AUTO when dual-mode TWS is dropped by LE during service discovery (status=147), and single-candidate disconnect records the address for delayed reconnect; AncProfileLib adds a SPACE TRAVEL 2 DC profile (no spatial audio, 3-level gain, identity mapping).
-- **alpha2.40.1**: The Fast Pair sheet's "Settings" button now opens the system Bluetooth device detail page (instead of the app's MainActivity); added resolveMoondropAddress() that dynamically matches the Moondrop headphone address from paired devices (no hardcoded MAC), opening Settings$BluetoothDeviceDetailActivity with :settings:show_fragment + device_address; falls back to the original MainActivity when no match.
-- **alpha2.40.0**: Moved the control panel into the Bluetooth device detail page — injects the noise-control + feature panel into Settings device details; spatial-audio switch is triple-disabled (isEnabled+isClickable+isFocusable) while disconnected; noise-control title gets topMargin=dp(16) so it no longer touches the card top edge; pure injected UI (ControlPanel/DeviceDetailsPanel/CtrlBus) with no BLE/Gaia singleton and no main-screen changes.
-- **alpha2.38.10**: Display-layer Chinese/English switching. Text in the ANC panel, log popup (privacy notice / progress / save path / ZIP inner filenames), and permission-check page now follows the language preference (Follow system / Chinese / English); preference is exposed via an exported ContentProvider for the GMS popup to read cross-process.
-- **alpha2.38.9** (previous): Adapted PUDDING (MD-TWS-056) via [PuddingPods](https://github.com/lingbai-rong/PuddingPods) protocol docs — GAIA v4 over RFCOMM/SPP, 5-level ANC (Off / Adaptive / Transparency / Wind / Basic), triple-battery incl. charging case, gain & indicator control; also fixed a popup custom-icon crash caused by a duplicate `setContentView` in SettingsFragment.
-- alpha2.38.7: Popup battery text written back into GMS native `subhead` (below earbud name, above icon); removed self-drawn overlay + hardcoded coordinates; self-drawn fallback only when `subhead` is missing, position read from `PopupProfile` screen-layout library.
-- alpha2.38.5: Fixed popup battery display loss + ANC button unresponsive (mode bar dynamic-position tracking of `central_btn`).
-- alpha2.38.4: Popup icon + mode panel raised 140px to make room for the settings button.
-- alpha2.38.3: Settings button fully cloned the confirm button + top-aligned.
-- alpha2.38.2: Added `PopupProfile` data class + `PROFILE_61` / `PROFILE_63` configs, auto-select by screen resolution.
-- alpha2.38: Removed PopupOverlay + all hardcoded UI value fixes.
-- alpha2.37: Popup settings button alignment + DC custom settings.
-- **alpha2.31**: Xposed module migrated to **libxposed API 102** (for LSPosed ≥ 2.1.1) — `XposedEntry` extends `XposedModule`, all hooks use `module.hook().intercept{}`, `HookHelper` pure reflection replacing `XposedHelpers`, resource declarations moved to `META-INF/xposed/{java_init.list,module.prop,scope.list}`, Maven dependency replacing the local stub jar.
-- alpha2.26.10: GET/SET bidirectional mapping split — GA2 firmware read-back uses 0-based direct (0=OFF / 1=ANC / 2=Transparency / 3=Wind), independent from SET's 1-based enum (1/2/4/3) profile mapping; fixed button state stuck when read-back is 0.
-- **alpha2.26.9**: ANC model profile library `AncProfileLib` — GA2 tested 1=OFF / 2=ANC / 3=Wind / 4=Transparency, auto-applied by device name; untested models fall back to default; custom mapping takes precedence (GAIA path only, not mixed with 9ECA Bluetrum family).
-- **alpha2.26.8**: Connection fix — persist only the confirmed LE address, refresh GATT cache after connection succeeds (aligns with official refreshDeviceCache).
-- **alpha2.26.7**: Reverted UNKNOWN→AudioCuration violation chain — "Unknown / Not ready" no longer sends cross-path commands.
-- **alpha2.26.2**: ANC button mapping made configurable — custom device codes (0-5) in Settings, default AC 1-based [1,2,3,4].
-- **alpha2.26**: Fixed button confusion after ANC control refactor — `fetchAncMode` truly uses `cmd=3(GET_MODE)`, official panel / main UI added 4th mode "Wind".
-- **alpha2.25**: Capability probe fallback cmd=41→3 — `fetchAncMode` AudioCuration path reads `cmd=3(GET_MODE)` (GA2 unstable response to cmd=41), verified on installed device.
-- **alpha2.24**: Official App reverse-engineering evidence landed — GA2 uses ANC_V2(0x20), determines ANC path by response feature bit, no hardcoded model.
-- **alpha2.23**: Fixed "ANC refresh jumps back to Off" — ANC path identity mapping + explicit `ancPath` + ANC read uses `cmd=41(GET_CURRENT_ANC_SWITCH_CONF)`.
-- **alpha2.22**: Removed optimistic updates + official Qualcomm protocol (AudioCuration) landed — capability bitmask truncation detection, terminal capability state, active read-only probe, ANC three-state broadcast, `cachedLe` bound to device name to prevent cross-talk.
-- **alpha2.21**: Connection locked to learned LE address; GA2 lid-open connects in 1.8s instead of 12s timeout rotation.
-- **alpha2.20**: Learned LE address prioritized over bonded main address, avoiding taking PUBLIC address to LE background to wait for broadcast.
-- **alpha2.19**: Fixed "ANC control sometimes works sometimes not" — capability probe flag never reset causing `ancPath` stuck at -1; now resets on disconnect and every new GATT session with timeout self-heal resend.
-- **alpha2.18**: Fixed the false "still connected" issue when earbuds disconnected (stale cache invalidation / dual-address self-feedback protection).
-- **alpha2.17**: Fixed GA2 (DUAL) connection failure — scan for the real LE address by name, implementing a self-healing loop.
-- **alpha2.16**: Integrated full 9ECA0000 protocol client (audio source switch / EQ / MIC / SN), full-chain runtime logs.
-- **alpha2.15**: Cross-model adaptation + official App reverse-engineering evidence additions.
-- **alpha2.14**: Open-source release (GitHub) base version.
-- **alpha2.13**: Kotlin migration 28/28 complete (pure Kotlin source); fixed Settings / About page title and status bar overlap; fixed page loss after AMOLED-triggered recreate; Gradle + AGP project done; clean full build verified.
-- **alpha2.12**: M3 three-page Fragment architecture (Home / Settings / About).
-- **alpha2.0 and earlier**: Single Activity + old build chain (historical versions not in this repo).
+The app bundles AndroidX, Material Components, Kotlin stdlib and coroutines — all
+Apache-2.0. See section 6 of [NOTICE.md](NOTICE.md) for the full list, versions and
+copyright.
+
+## Changelog
+
+This fork's changes are logged at the top of [CHANGELOG.md](CHANGELOG.md); upstream
+history follows later in the same file.
+
+- **alpha2.48** — GitHub distribution wrap-up: added `NOTICE.md` (modification notice),
+  `RELEASING.md` (release compliance checklist) and an in-app "Open-source licenses"
+  page; README fully rewritten; real MAC addresses and other private data scrubbed;
+  leftover LSPosed module metadata and workflow removed
+- **alpha2.47** — `pollConnected` failures now logged to `AppLog`; disconnect diff
+  de-duplicated by device family, fixing empty-address `GAIA disconnected:` calls
+- **alpha2.46** — fixed GAIA link being torn down by the app itself every 10–11 s;
+  one-time migration of the background-monitoring switch; release signing chain added
+- **alpha2.45** — self-healing profile-proxy registration; broadcast fallback record for
+  connected devices; unnamed devices adopted by device family
+- **alpha2.44** — fixed ~20 s delay before the notification controls appeared
+  (LE address resolution picked the wrong LE Audio binding)
+- **alpha2.43** — spatial audio controls added to the notification; renamed to
+  **Mooncontroller**; new launcher icon; faster first GAIA connection
+- **alpha2.42** — **removed the LSPosed/Xposed form**, converting to a plain app usable
+  without root; removed the Fast Pair popup and system Bluetooth page injection; added
+  the persistent notification control center
+- Earlier versions: see [CHANGELOG.md](CHANGELOG.md) and the upstream repository
 
 ## Disclaimer
 
-This project is for learning and research of Android reverse-engineering and Bluetooth protocols only. Do not use it for any commercial purpose or to infringe on others' rights. All consequences arising from the use of this project are borne by the user.
+This program is provided "as is", without warranty of any kind. It is intended **for
+study and research** into Android reverse engineering and Bluetooth protocols only.
+**Do not use it for any commercial purpose** or to infringe the rights of others. Any
+consequences of using this project are borne by the user.
+
+If you intend to use this project commercially, please contact the upstream author for
+explicit permission first — see section 8 of [NOTICE.md](NOTICE.md).

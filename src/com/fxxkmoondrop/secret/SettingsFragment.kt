@@ -186,7 +186,16 @@ class SettingsFragment : Fragment() {
                 M3Ui.chevron(requireActivity(), pal.onVariant)) {
             requireActivity().startActivity(Intent(requireContext(), NotifSettingsActivity::class.java))
         }
-        box.addView(M3Ui.groupCard(requireActivity(), pal, rowPerm, rowNotif, rowLog))
+
+        // alpha2.48: 开源许可（GPL-3.0 全文 + 版权署名 + 第三方依赖）
+        val rowLicense = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_info,
+                Lang.t("开源许可", "Open-source licenses"),
+                Lang.t("GPL-3.0 全文、版权署名、对应源代码与第三方组件",
+                        "Full GPL-3.0 text, credits, source code and third-party components"),
+                M3Ui.chevron(requireActivity(), pal.onVariant)) {
+            requireActivity().startActivity(Intent(requireContext(), LicensesActivity::class.java))
+        }
+        box.addView(M3Ui.groupCard(requireActivity(), pal, rowPerm, rowNotif, rowLog, rowLicense))
 
         box.addView(spacer(dp(14)))
 
