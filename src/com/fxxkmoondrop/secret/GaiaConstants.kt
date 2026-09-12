@@ -9,6 +9,8 @@ import java.util.UUID
 object GaiaConstants {
     const val TAG = "GaiaBleClient"
     const val GATT_PENDING_TIMEOUT_MS = 12000L
+    /** alpha2.44: 未经扫描命中验证的「猜出来的」LE 地址，耐心更短（尽快 advance 到下一个候选） */
+    const val GATT_PENDING_TIMEOUT_UNVERIFIED_MS = 6000L
     const val SCAN_DURATION_MS = 8000L
 
     // GATT Service / Characteristic UUIDs

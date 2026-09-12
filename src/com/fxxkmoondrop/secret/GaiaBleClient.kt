@@ -26,6 +26,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.ArrayDeque
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -226,6 +227,37 @@ class GaiaBleClient private constructor() {
         @JvmStatic fun setSimConnected(v: Boolean) { simConnected = v }
         @JvmStatic fun isSimConnected(): Boolean = simConnected
 
+        /**
+         * alpha2.44: 判断配对名是否为 LE Audio（LEA）绑定条目。
+         *
+         * ColorOS / OPPO 上配对表里会同时存在
+         *   "Moondrop Golden Ages 2"       （BR/EDR 地址，系统 A2DP 用）
+         *   "Moondrop Golden Ages 2-LEA" × N （LE Audio 绑定，地址常是历史遗留的）
+         * GAIA 控制通道只在前者对应的真实 LE 链路上，LEA 条目连上去必然失败。
+         */
+        @JvmStatic
+        fun isLeAudioBond(name: String?): Boolean {
+            if (name == null) return false
+            val n = name.lowercase(Locale.ROOT)
+            return n.endsWith("-lea") || n.endsWith(" lea") || n.contains("-lea ")
+                    || n.contains("le audio") || n.contains("leaudio")
+        }
+
+        /**
+         * alpha2.46: 两个地址是否属于「同一台设备」。
+         * 同一副耳机在系统里同时有 BR/EDR 与 LE 两个地址，前三段相同
+         * （如 24:01:30:B5:35:50 与 24:01:30:B5:60:50）。凡是拿地址判断
+         * 「是不是同一台设备」的地方都必须用它，不能比全等 —— 否则地址一变
+         * 就会被当成「断开 + 新设备接入」，实测会让我方主动掐掉刚建好的 GAIA 链路。
+         */
+        @JvmStatic
+        fun sameFamily(a: String?, b: String?): Boolean {
+            if (a == null || b == null) return false
+            if (a.equals(b, ignoreCase = true)) return true
+            if (a.length < 12 || b.length < 12) return false
+            return a.substring(0, 12).equals(b.substring(0, 12), ignoreCase = true)
+        }
+
         /** alpha1.4: 解析设备 LE 地址 */
         @JvmStatic
         fun resolveLeAddress(adapter: BluetoothAdapter?, device: BluetoothDevice?): String? {
@@ -243,6 +275,7 @@ class GaiaBleClient private constructor() {
                     }
                     Log.d(GaiaConstants.TAG, sb.toString())
                 } catch (_: Exception) { }
+                var leAudioFallback: String? = null
                 for (d in adapter.bondedDevices) {
                     if (d.type != BluetoothDevice.DEVICE_TYPE_LE) continue
                     val dn = d.name ?: continue
@@ -250,10 +283,23 @@ class GaiaBleClient private constructor() {
                         Log.d(GaiaConstants.TAG, "resolveLeAddress: " + device.address + " -> " + d.address)
                         return d.address
                     }
+                    // alpha2.44: 模糊匹配前先排除 LE Audio 绑定 —— 否则会把 GAIA 连到 LEA 地址上，
+                    // connect() 又把它当唯一候选锁死，实测空转约 18s 才靠兜底路径接上。
+                    // alpha2.45: 但只做「降级」不做「丢弃」—— 实测 LEA 绑定地址有时确实是可用的
+                    // GAIA 端点，若直接返回 null 会让 connect() 退化成 25s 的盲扫，比猜错更慢。
+                    if (isLeAudioBond(dn)) {
+                        if (leAudioFallback == null) leAudioFallback = d.address
+                        Log.d(GaiaConstants.TAG, "resolveLeAddress: de-prioritise LE Audio bond " + d.address + " (" + dn + ")")
+                        continue
+                    }
                     if (DeviceMatcher.isMoondrop(lower) && DeviceMatcher.isMoondrop(dn)) {
                         Log.d(GaiaConstants.TAG, "resolveLeAddress: " + device.address + " -> " + d.address + " (name match)")
                         return d.address
                     }
+                }
+                if (leAudioFallback != null) {
+                    Log.w(GaiaConstants.TAG, "resolveLeAddress: no non-LEA candidate, fall back to LE Audio bond " + leAudioFallback)
+                    return leAudioFallback
                 }
             } catch (e: SecurityException) {
                 Log.e(GaiaConstants.TAG, "resolveLeAddress permission denied", e)
@@ -306,6 +352,29 @@ class GaiaBleClient private constructor() {
     @Synchronized
     fun isConnected(): Boolean = simConnected || (connected && (gatt != null || useRfcomm))
 
+    /**
+     * alpha2.46: 这台设备（含 BR/EDR / LE 双地址）此刻是否已经有链路在建立或已建立。
+     *
+     * pollConnected 会对同一副耳机的两个地址条目各调一次 connect()。第二个地址与
+     * [deviceAddress] 不相等时，connect() 会走 disconnectInternal() —— 把刚刚连上、
+     * 甚至正在 service discovery 的 GATT 自己拆掉，随后对端回 status=19 / services(0)。
+     * 用本方法在调用前拦掉，避免「自己拆自己」。
+     *
+     * 注意：链路 pending 超过各自的超时后**返回 false**，把控制权交回 connect()，
+     * 让它走自己的 advanceCandidate() / 通用扫描兜底 —— 否则会卡死在坏地址上。
+     */
+    @Synchronized
+    fun isLinkBusyFor(address: String?): Boolean {
+        if (address == null) return false
+        val cur = deviceAddress ?: return false
+        if (!sameFamily(cur, address)) return false
+        if (connected || useRfcomm) return true
+        if (gatt == null) return false
+        val limit = if (leAddrVerified) GaiaConstants.GATT_PENDING_TIMEOUT_MS
+                    else GaiaConstants.GATT_PENDING_TIMEOUT_UNVERIFIED_MS
+        return gattPendingSince <= 0 || System.currentTimeMillis() - gattPendingSince <= limit
+    }
+
     fun setCallback(cb: Callback?) { this.callback = cb }
 
     @Synchronized
@@ -345,9 +414,15 @@ class GaiaBleClient private constructor() {
         }
         // alpha2.42: RFCOMM/SPP 已连时直接复用，避免 detect 轮询的 connect() 断开 RFCOMM
         if (useRfcomm && connected) return true
-        if (connected && address.equals(deviceAddress, ignoreCase = true)) return true
-        if (!connected && gatt != null && address.equals(deviceAddress, ignoreCase = true)) {
-            if (gattPendingSince > 0 && System.currentTimeMillis() - gattPendingSince > GaiaConstants.GATT_PENDING_TIMEOUT_MS) {
+        // alpha2.46: 这里改为按「设备族」比较。同一副耳机 BR/EDR 与 LE 两个地址轮流送进来时，
+        // 按全等比较会把「同设备的另一个地址」当成新目标 -> disconnectInternal() 拆掉现存链路。
+        if (connected && sameFamily(address, deviceAddress)) return true
+        if (!connected && gatt != null && sameFamily(address, deviceAddress)) {
+            // alpha2.44: 「猜出来的」地址（未经扫描命中验证）耐心更短 —— 它很可能根本不是
+            // GAIA 端点，多等一秒都是白等。扫描命中的地址（leAddrVerified）保留原超时。
+            val pendingLimit = if (leAddrVerified) GaiaConstants.GATT_PENDING_TIMEOUT_MS
+                               else GaiaConstants.GATT_PENDING_TIMEOUT_UNVERIFIED_MS
+            if (gattPendingSince > 0 && System.currentTimeMillis() - gattPendingSince > pendingLimit) {
                 Log.w(GaiaConstants.TAG, "gatt pending timeout on " + address + ", advance candidate")
                 attemptCount++
                 val candNow = candidates
@@ -376,11 +451,25 @@ class GaiaBleClient private constructor() {
             val resolved = resolveLeAddress(adapter, device)
             var addr = address
             if (resolved != null) {
-                candidates = arrayOf(resolved.uppercase())
+                // alpha2.44: 解析结果也放进候选表，而不是单点锁死。
+                // 名称匹配猜出来的地址可能不是 GAIA 端点（例如命中 LEA 绑定），
+                // 单点锁死时只会一直重试同一个坏地址，要等 GATT pending 超时才回退 ——
+                // 实测 ColorOS 上这样要空转约 18s。有候选表就能快速 advance。
+                buildCandidates(resolved.uppercase())
+                val built = candidates
+                if (built != null && built.isNotEmpty()) {
+                    val ordered = LinkedHashSet<String>()
+                    ordered.add(resolved.uppercase())
+                    for (c in built) { if (c != null) ordered.add(c.uppercase()) }
+                    candidates = ordered.toTypedArray()
+                } else {
+                    candidates = arrayOf(resolved.uppercase())
+                }
                 candidateIdx = 0
                 device = adapter.getRemoteDevice(resolved)
                 addr = resolved
-                Log.d(GaiaConstants.TAG, "using resolved LE address " + addr)
+                Log.d(GaiaConstants.TAG, "using resolved LE address " + addr +
+                        " (candidates=" + (candidates?.size ?: 0) + ")")
             } else {
                 val targetName = device?.name
                 val canUseCachedLe = cachedLeAddress != null &&

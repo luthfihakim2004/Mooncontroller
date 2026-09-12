@@ -227,11 +227,14 @@ class SettingsFragment : Fragment() {
         // ────────────────────────── 保活与自启动 ──────────────────────────
         box.addView(M3Ui.sectionTitle(requireActivity(), pal, Lang.t("保活与自启动", "Keep-alive & Auto-start")))
 
-        // 开机自启动（enable）：BootReceiver + 保活心跳共同遵循这个开关
+        // 后台监听总开关（enable）：服务自启 + BootReceiver + 保活心跳都遵循它。
+        // alpha2.44: 原本主界面那个「开始/停止后台监听」按钮已移除，这里是唯一的开关，
+        // 默认开启；关掉它等于彻底停止监听（也不再排 30s 保活心跳）。
         val swEnable = makeTintedSwitch()
         swEnable.isChecked = getSP().getBoolean("enable", true)
-        val rowEnable = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_play, Lang.t("开机自启动", "Auto-start on boot"),
-                Lang.t("开机 / 覆盖安装后自动启动后台监听，并由 30 秒心跳保活", "Start monitoring after boot / app update, kept alive by a 30s heartbeat"),
+        val rowEnable = M3Ui.listRow(requireActivity(), pal, R.drawable.ic_play, Lang.t("后台监听", "Background monitoring"),
+                Lang.t("连接耳机后自动直连 GAIA 读电量 / 控降噪；关闭后不再自动监听，也不会开机自启或心跳保活",
+                        "Auto-connect GAIA for battery & ANC on earphone connect; off disables auto-start and heartbeat keep-alive"),
                 swEnable, null)
         swEnable.setOnCheckedChangeListener { _, checked ->
             getSP().edit().putBoolean("enable", checked).commit()

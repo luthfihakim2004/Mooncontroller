@@ -63,6 +63,10 @@ class HeadsetReceiver : BroadcastReceiver() {
         Log.i(TAG, "device: $name ($address) connected=$connected disconnected=$disconnected")
 
         if (connected && DeviceMatcher.isMoondrop(name)) {
+            // alpha2.45: 记下「系统广播确认在连」的设备。ColorOS 上 BluetoothManager /
+            // profile proxy 的 connectedDevices 可能给不出任何东西，探测链路整个失效，
+            // 此时轮询就靠这份记录兜底，否则表现为「完全不识别耳机」。
+            HeadsetDetectService.noteConnectedDevice(name, address)
             // 连接事件是「非 root 保活」的第二个入口（第一个是开机自启）。
             // 后台启动服务在 Android 8+ 受限，失败不影响已有实例继续跑，故静默兜底。
             try {
@@ -74,6 +78,8 @@ class HeadsetReceiver : BroadcastReceiver() {
             }
             NotifCenter.refresh(c)
         } else if (disconnected && DeviceMatcher.isMoondrop(name)) {
+            // alpha2.45: 断开即销掉广播记录，避免轮询继续拿它兜底、把已断开的耳机当在线
+            HeadsetDetectService.noteDisconnectedDevice(address)
             // 系统层断开（ACL/A2DP/HFP）立即清 HeadsetGate MAC 缓存，
             // 主界面降噪面板/模拟区随真实状态刷新（GATT 断开由 GaiaBleClient 负责）
             HeadsetGate.clearConnectedMac(c)

@@ -39,11 +39,8 @@ import java.io.InputStreamReader
 
 class OverviewFragment : Fragment() {
 
-    private var svcStatus: TextView? = null
-    private var statusIcon: ImageView? = null // alpha2.0 M3 英雄卡：官方图标（Material Icons）
-    private var statusIconChip: android.widget.FrameLayout? = null // 指示器容器（圆角随状态）
-    private var statusBadge: TextView? = null     // 英雄卡右侧徽章（API）
-    private var statusSub: TextView? = null       // 英雄卡副标题（版本动态）
+    /** alpha2.44: 左上角运行状态小圆点（绿=运行中 / 灰=降噪冻结 / 红=未运行） */
+    private var statusDot: View? = null
     private var green = 0
     private var red = 0
     private var primaryColor = 0
@@ -54,7 +51,6 @@ class OverviewFragment : Fragment() {
     private var surfaceColor = 0
     private var onVariantColor = 0
     private var cardSurfaceColor = 0
-    private var mainBtn: MaterialButton? = null
     private var ancStatus: TextView? = null
     private var ancTitle: TextView? = null
     private var ancBtnRow: LinearLayout? = null
@@ -133,133 +129,23 @@ class OverviewFragment : Fragment() {
         root.setPadding(dp(24), statusBarH + dp(4), dp(24), dp(24))
         root.setBackgroundColor(surface)
 
-        // ── 官方 StatusHeader（LSPosed Manager 同款：纯色胶囊 / 圆形指示器 / 呼吸 / 徽章 / 全圆角；内容居中）──
-        val statusPanel = android.widget.FrameLayout(requireContext())
-        val panelBg = GradientDrawable()
-        panelBg.setColor(container)
-        panelBg.setCornerRadii(floatArrayOf(dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(),
-                dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat()))
-        statusPanel.background = panelBg
-        statusPanel.setPadding(dp(20), dp(16), dp(20), dp(16))
-
-        // 状态行：指示器（52dp 圆角方形 34% + onContainer 15% 底）+ 文本 + API 徽章
-        val heroRow = LinearLayout(requireContext())
-        heroRow.orientation = LinearLayout.HORIZONTAL
-        heroRow.gravity = Gravity.CENTER_VERTICAL
-
-        statusIconChip = android.widget.FrameLayout(requireContext())
-        val chipBg = GradientDrawable()
-        chipBg.shape = GradientDrawable.OVAL
-        chipBg.setColor((onContainer and 0x00FFFFFF) or 0x26000000)
-        statusIconChip!!.background = chipBg
-        statusIcon = ImageView(requireContext())
-        statusIcon!!.setImageResource(R.drawable.ic_check)
-        statusIcon!!.imageTintList = ColorStateList.valueOf(onContainer)
-        val silp = android.widget.FrameLayout.LayoutParams(dp(26), dp(26))
-        silp.gravity = Gravity.CENTER
-        statusIconChip!!.addView(statusIcon, silp)
-        // 官方 Active 呼吸（1.0 -> 1.05, 1900ms REVERSE）
-        val pulse = android.animation.ValueAnimator.ofFloat(1f, 1.05f)
-        pulse.duration = 1900
-        pulse.repeatCount = android.animation.ValueAnimator.INFINITE
-        pulse.repeatMode = android.animation.ValueAnimator.REVERSE
-        pulse.addUpdateListener { a ->
-            val v = a.animatedValue as Float
-            statusIconChip!!.scaleX = v
-            statusIconChip!!.scaleY = v
-        }
-        pulse.start()
-        heroRow.addView(statusIconChip, LinearLayout.LayoutParams(dp(48), dp(48)))
-        val chipLp = statusIconChip!!.layoutParams as LinearLayout.LayoutParams
-        chipLp.marginEnd = dp(8)
-        statusIconChip!!.layoutParams = chipLp
-        // 文本列：品牌（62%）+ 状态词（SemiBold）同行，下方版本 detail
-        val texts = LinearLayout(requireContext())
-        texts.orientation = LinearLayout.VERTICAL
-        texts.gravity = Gravity.START
-        val titleRow = LinearLayout(requireContext())
-        titleRow.orientation = LinearLayout.HORIZONTAL
-        titleRow.gravity = Gravity.CENTER_VERTICAL
-        val brand = TextView(requireContext())
-        brand.text = "FxxkMoondrop"
-        brand.textSize = 15f
-        brand.typeface = Typeface.create("sans-serif", Typeface.NORMAL) // 官方 Normal
-        brand.setTextColor((onContainer and 0x00FFFFFF) or 0x9E000000.toInt()) // 62%
-        titleRow.addView(brand)
-        val gap = View(requireContext())
-        titleRow.addView(gap, LinearLayout.LayoutParams(dp(2), 1))
-        svcStatus = TextView(requireContext())
-        svcStatus!!.textSize = 16f
-        svcStatus!!.isSingleLine = true
-        svcStatus!!.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        svcStatus!!.setTextColor(onContainer)
-        svcStatus!!.text = Lang.t("运行中", "Running")
-        titleRow.addView(svcStatus)
-        texts.addView(titleRow)
-        texts.addView(spacer(dp(4)))
-        statusSub = TextView(requireContext())
-        statusSub!!.textSize = 11f
-        statusSub!!.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        statusSub!!.setTextColor((onContainer and 0x00FFFFFF) or 0xB3000000.toInt())
-        statusSub!!.isSingleLine = true
-        statusSub!!.gravity = Gravity.START
-        try {
-            val pi = requireContext().packageManager.getPackageInfo(requireContext().packageName, 0)
-            var vn = pi.versionName ?: ""
-            if (vn.lowercase().startsWith("alpha")) vn = vn.substring(5)
-            statusSub!!.text = "V" + vn + "Alpha"
-        } catch (_: Exception) {
-            statusSub!!.text = ""
-        }
-        // alpha2.7: 版本号在运行中下方，左对齐贴勾
-        texts.addView(statusSub, LinearLayout.LayoutParams(-2, -2))
-
-        heroRow.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-
-        // 右侧徽章 pill（API，动态获取）
-        statusBadge = TextView(requireContext())
-        statusBadge!!.text = "API " + Build.VERSION.SDK_INT
-        statusBadge!!.textSize = 10f
-        statusBadge!!.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        statusBadge!!.setTextColor(onPrimaryColor)
-        statusBadge!!.gravity = Gravity.CENTER
-        statusBadge!!.setPadding(dp(8), dp(4), dp(8), dp(4))
-        val bdg = GradientDrawable()
-        bdg.cornerRadius = dp(20).toFloat()
-        bdg.setColor(primaryColor)
-        statusBadge!!.background = bdg
-        val blp = LinearLayout.LayoutParams(-2, -2)
-        blp.marginStart = dp(6)
-        heroRow.addView(statusBadge, blp)
-
-        val heroLp = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-        statusPanel.addView(heroRow, heroLp)
-        root.addView(statusPanel, lp(false))
+        // ── alpha2.44: 顶部运行提示整块移除，收敛为左上角一个小圆点 ──
+        // 颜色语义：绿=监听运行中 · 灰=运行中但降噪控制被冻结 · 红=未运行/异常
+        val dotRow = LinearLayout(requireContext())
+        dotRow.orientation = LinearLayout.HORIZONTAL
+        dotRow.gravity = Gravity.CENTER_VERTICAL
+        val dot = View(requireContext())
+        val dotBg = GradientDrawable()
+        dotBg.shape = GradientDrawable.OVAL
+        dotBg.setColor(green)
+        dot.background = dotBg
+        statusDot = dot
+        dotRow.addView(dot, LinearLayout.LayoutParams(dp(10), dp(10)))
+        root.addView(dotRow, lp(false))
 
         root.addView(spacer(dp(16)))
 
-        // ── 主操作：开始/停止监听（Filled 按钮）──
-        mainBtn = makeButton(Lang.t("开始后台监听", "Start background monitor"), R.drawable.ic_play, primaryColor, onPrimaryColor) {
-            requestNeededPermissions()
-            if (HeadsetDetectService.RUNNING) {
-                requireContext().getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putBoolean("enable", false).commit()
-                AliveReceiver.cancel(requireContext())
-                HeadsetDetectService.RUNNING = false
-                requireContext().stopService(Intent(requireContext(), HeadsetDetectService::class.java))
-            } else {
-                requireContext().getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putBoolean("enable", true).commit()
-                HeadsetDetectService.RUNNING = true
-                requireContext().startService(Intent(requireContext(), HeadsetDetectService::class.java))
-            }
-            updateStatus()
-        }
-        root.addView(mainBtn, lp(false))
-
-        root.addView(spacer(dp(10)))
-
-        // ── alpha2.4: 运行状态面板（GAIA 连接 / 耳机连接 / 左右耳电量）──
+        // ── 运行状态面板（GAIA 连接 / 耳机连接 / 左右耳电量）──
         buildStatusPanel(root)
 
         root.addView(spacer(dp(10)))
@@ -940,41 +826,27 @@ class OverviewFragment : Fragment() {
 
     private fun updateStatus() {
         updateRunStatus()
-        val svc = HeadsetDetectService.RUNNING
-        mainBtn?.let {
-            it.text = if (svc) Lang.t("停止后台监听", "Stop background monitor") else Lang.t("开始后台监听", "Start background monitor")
-            it.setIconResource(if (svc) R.drawable.ic_stop else R.drawable.ic_play)
-        }
         // alpha2.4: onResume 同步刷新状态面板（修复模拟恢复后电量行残留显示）
         updateStatusPanel()
     }
 
-    /** alpha1.11: 监听服务 + 降噪控制服务 整合为一项运行状态 */
+    /**
+     * alpha1.11: 监听服务 + 降噪控制服务 整合为一项运行状态。
+     * alpha2.44: 顶部大卡片移除后，这里只负责算颜色 → 左上角小圆点。
+     *   绿 = 监听运行中且降噪控制正常 · 灰 = 监听运行中但降噪控制被冻结 · 红 = 未运行/异常
+     */
     private fun updateRunStatus() {
         val svc = HeadsetDetectService.RUNNING
         var ancSt = moonProcState
         if (ancSt == null) ancSt = Lang.t("未知", "Unknown")
         val ancOk = ancSt.contains("✅")
         val ancFrozen = ancSt.contains("❄️")
-        val text: String
-        val color: Int
-        if (svc && ancOk) {
-            text = Lang.t("✅  运行中", "✅  Running")
-            color = green
-        } else if (svc && ancFrozen) {
-            text = Lang.t("❄️  运行中（降噪控制已冻结）", "❄️  Running (ANC frozen)")
-            color = onVariantColor
-        } else if (svc) {
-            text = Lang.t("⚠️  监听运行中 · 降噪控制未运行", "⚠️  Monitor running · ANC not running")
-            color = red
-        } else if (ancOk) {
-            text = Lang.t("⚠️  监听未运行 · 降噪控制运行中", "⚠️  Monitor not running · ANC running")
-            color = red
-        } else {
-            text = Lang.t("⛔  未运行", "⛔  Not running")
-            color = red
+        val color = when {
+            svc && ancOk -> green
+            svc && ancFrozen -> onVariantColor
+            else -> red
         }
-        setHeroStatus(text, color)
+        setHeroStatus(color)
     }
 
     /** alpha2.0 M3 英雄卡：状态 -> 官方图标（Material Icons）+ 纯文本，指示器色随状态 */
@@ -989,41 +861,13 @@ class OverviewFragment : Fragment() {
         return 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
     }
 
-    private fun setHeroStatus(text: String, color: Int) {
-        var iconRes = R.drawable.ic_pause
-        var label = text
-        if (text.startsWith("✅")) {
-            iconRes = R.drawable.ic_check
-            label = text.substring(2).trim()
-        } else if (text.startsWith("❄️")) {
-            iconRes = R.drawable.ic_ac_unit
-            label = text.substring(2).trim()
-        } else if (text.startsWith("⚠️")) {
-            iconRes = R.drawable.ic_warning
-            label = text.substring(2).trim()
-        } else if (text.startsWith("⛔")) {
-            iconRes = R.drawable.ic_block
-            label = text.substring(2).trim()
-        }
-        // 官方 StatusHeader：品牌后跟短状态词（Active/…），完整说明交给 detail 行
-        val shortWord: String
-        if (iconRes == R.drawable.ic_check) shortWord = Lang.t("运行中", "Running")
-        else if (iconRes == R.drawable.ic_ac_unit) shortWord = Lang.t("运行中", "Running")
-        else if (iconRes == R.drawable.ic_warning) shortWord = if (label.contains("监听未运行")) Lang.t("已停止", "Stopped") else Lang.t("监听中", "Monitoring")
-        else if (iconRes == R.drawable.ic_block) shortWord = Lang.t("未运行", "Not running")
-        else shortWord = Lang.t("检查中", "Checking")
-        statusIcon?.let {
-            it.setImageResource(iconRes)
-            it.imageTintList = ColorStateList.valueOf(onContainerColor)
-        }
-        statusIconChip?.let {
-            val g = GradientDrawable()
-            g.shape = GradientDrawable.OVAL
-            g.setColor((onContainerColor and 0x00FFFFFF) or 0x26000000)
-            it.background = g
-        }
-        svcStatus?.text = shortWord
-        svcStatus?.setTextColor(onContainerColor)
+    /** alpha2.44: 状态 → 左上角小圆点颜色（原英雄卡的图标/文案/徽章已随大卡片一起移除） */
+    private fun setHeroStatus(color: Int) {
+        val dot = statusDot ?: return
+        val g = GradientDrawable()
+        g.shape = GradientDrawable.OVAL
+        g.setColor(color)
+        dot.background = g
     }
 
     override fun onResume() {

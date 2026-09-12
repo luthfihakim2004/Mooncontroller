@@ -21,6 +21,7 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 
     <application
+        android:name=".MoondropApp"
         android:label="Mooncontroller"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.FxxkMoondrop"
