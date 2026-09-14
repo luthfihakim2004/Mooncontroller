@@ -7,6 +7,30 @@
 
 ---
 
+## 未发布（main 分支）
+
+### 仓库精简：移除零引用资源与过时文档
+
+纯仓库整理，**不改动任何功能**，无版本号变更。
+
+- **删除零引用资源**（全仓库反查确认无任何代码/布局/manifest 引用）：
+  - `app/src/main/res/drawable/ic_pause.xml`、`ic_stop.xml` —— 上游遗留的播放/停止图标，
+    对应的播放器交互已随弹窗一并移除
+  - `app/src/main/assets/ga2_icon.png` —— 上游遗留图片
+- **删除 `ARCHITECTURE.md`** —— 其章节（GMS 进程 Hook 注入、LSPosed 模块入口路由、
+  弹窗布局架构、蓝牙详情页控制面板注入）绝大多数描述本分支**已删除**的形态，保留会误导读者。
+  README / README.en 的目录树与「文档状态」表已同步。
+- **重写 `DEVELOPMENT.md`** —— 剔除已失效章节（LSPosed 模块元信息、EDF 作用域注入、
+  弹窗布局修改、设备详情页注入、`PrefsProvider` 跨进程、GMS 进程日志 Tag），
+  并按当前单进程纯 App 形态补齐：真实依赖清单、真实组件表（4 Activity / 1 Service /
+  3 Receiver / 0 ContentProvider）、真实日志 Tag、ANC 映射回退铁律。
+- **删除 `RELEASING.md`** —— 它是**维护者自用的发版 SOP**，对任何外部读者都没有价值，
+  且已失修（示例版本号停在 `alpha2.48`、要求同步早就不存在的「README 头部版本号」）。
+  其中对外部读者有用的部分（`keytool` 生成密钥库、`apksigner verify` 校验）已并入
+  `DEVELOPMENT.md`；GPL-3.0 合规要点本就落在 `NOTICE.md`。
+  README / README.en 的目录树与「文档状态」表、`NOTICE.md` §4.2 已同步。
+- `NOTICE.md` §4.1 已登记上述被删除文件（GPL-3.0 §5(a) 持续义务）
+
 ## alpha2.50 (290)
 ### 下行命令去重 + 断连恢复链路全量落 AppLog
 - **GAIA 下行命令 1 秒窗口去重**：`writeCommand()` 按 `(feature, command, payload)` 完全相同的
@@ -42,8 +66,8 @@
 ### GitHub 分发收尾：GPL-3.0 合规与文档整理
 - **新增 [`NOTICE.md`](NOTICE.md)**：版权归属、许可证，以及本分叉的**逐项修改声明**
   （GPL-3.0 §5(a) 的核心义务），含被删除 / 新增 / 修改的文件清单与修改日期。
-- **新增 [`RELEASING.md`](RELEASING.md)**：GitHub 场景的发版流程、GPL-3.0 合规检查清单、
-  推送前的隐私检查命令、签名冲突等常见问题处理。
+- **新增 `RELEASING.md`**（后被移除，见顶部「未发布」条目）：GitHub 场景的发版流程、
+  GPL-3.0 合规检查清单、推送前的隐私检查命令、签名冲突等常见问题处理。
 - **新增 App 内「开源许可」页**（设置 → 开源许可）：GPL-3.0 全文离线阅读（随包携带
   `assets/gpl-3.0.txt`）、完整版权署名（含上游作者 bqj6666）、本版本对应源代码链接、
   第三方组件清单与免责声明。一并对冲了构建期剔除 `META-INF/NOTICE*` 导致的

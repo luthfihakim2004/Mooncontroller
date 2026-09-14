@@ -131,7 +131,6 @@ $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 - Signing: `signingConfigs.release` in `app/build.gradle.kts` reads `app2.keystore`; the
   password comes from the `FXXK_KEYPASS` environment variable or the `-PfxxkKeypass=`
   Gradle property (CI uses repository secrets)
-- Release procedure and compliance checklist: [RELEASING.md](RELEASING.md)
 
 ## Installation
 
@@ -199,9 +198,7 @@ Mooncontroller/
 ├── src/                  # All Kotlin / Java sources (package com.fxxkmoondrop.secret)
 ├── gradle/               # Gradle wrapper (8.9)
 ├── NOTICE.md             # Copyright, license and modification notice
-├── RELEASING.md          # Release compliance checklist
 ├── ADAPTATION.md         # Device adaptation notes
-├── ARCHITECTURE.md       # Architecture document
 ├── DEVELOPMENT.md        # Development guide
 └── CHANGELOG.md          # Changelog
 ```
@@ -215,11 +212,9 @@ Mooncontroller/
 | Document | Content | Applicability to this fork |
 |---|---|---|
 | [ADAPTATION.md](ADAPTATION.md) | Protocol notes, pitfalls, measurements, BLE/9ECA frame formats, ANC code maps | Protocol sections **still valid**; connection-strategy sections partly outdated |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Process model, IPC, popup layout, protocol architecture | ⚠️ **Partly outdated** — written for the LSPosed dual-process form; popup/hook sections no longer apply |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | Build environment, signing, layout, versioning, debugging, release checklist | Build & versioning **still valid**; module metadata sections no longer apply |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Build environment, signing, layout, versioning, dependencies, components, debugging, release checklist | ✅ Valid (rewritten for this fork's single-process, non-root app form; LSPosed module sections removed) |
 | [CHANGELOG.md](CHANGELOG.md) | Per-version entries | ✅ Valid (fork entries added at the top) |
 | [NOTICE.md](NOTICE.md) | Copyright, license, **itemized modification notice for this fork** | ✅ Valid |
-| [RELEASING.md](RELEASING.md) | Release procedure + GPL-3.0 compliance checklist | ✅ Valid |
 
 ## License and credits
 

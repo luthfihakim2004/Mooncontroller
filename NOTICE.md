@@ -72,6 +72,9 @@
 | `screenshots/about.png`、`screenshots/fastpair.png` | 描绘的是已移除的「关于」页与 Fast Pair 弹窗，保留会误导读者 |
 | `screenshots/home.png`、`screenshots/settings.png` | 摄于上游版本，界面含已移除的「关于」页与顶部运行提示条（本分支改为左上角圆点），保留会误导读者（`alpha2.50` 移除） |
 | `CHANGELOG-alpha.md` | 上游内部日志，因含真实设备 MAC 而移除 |
+| `app/src/main/res/drawable/ic_pause.xml`、`ic_stop.xml` | 上游遗留的播放/停止图标，对应的播放器交互已随弹窗一并移除，全仓库零引用（`alpha2.50` 后整理移除） |
+| `app/src/main/assets/ga2_icon.png` | 上游遗留图片，全仓库零引用（`alpha2.50` 后整理移除） |
+| `ARCHITECTURE.md` | 上游架构文档，其章节（GMS 进程 Hook 注入、LSPosed 模块入口路由、弹窗布局架构、蓝牙详情页控制面板注入）**绝大多数描述本分叉已删除的形态**，保留会误导读者（`alpha2.50` 后整理移除） |
 
 ### 4.2 新增的文件
 
@@ -88,7 +91,7 @@
 | `app/src/main/res/values/colors_notif.xml`、`values-night/colors_notif.xml`、`values/styles_notif.xml` | 通知主题色（随系统深浅色） |
 | `app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`、`values/ic_launcher_background.xml`、`mipmap-*/ic_launcher_foreground.png` | 自适应图标 |
 | `app/src/main/assets/gpl-3.0.txt` | GPL-3.0 全文副本，供 App 内「开源许可」页离线阅读 |
-| `NOTICE.md`、`RELEASING.md` | 本文件与发版合规清单 |
+| `NOTICE.md` | 版权归属、许可证与逐项修改声明 |
 
 ### 4.3 修改的文件
 
@@ -155,6 +158,15 @@
   （实测连接建立后 3.5 秒内曾发出 6 次 ANC 查询与 5 次电量查询）。
 - **诊断**：断连恢复链路（候选地址切换、连接挂起超时、扫描超时等分支）全量落 `AppLog`；
   断开日志补充链路存活时长；后台轮询的「链路忙」日志改为 60 秒节流，避免日志被刷屏淹没。
+
+**main 分支（仓库整理，未发版，2026-09-14）**
+
+- 移除**零引用资源**：`app/src/main/res/drawable/ic_pause.xml`、`ic_stop.xml`、
+  `app/src/main/assets/ga2_icon.png`（全仓库反查确认无任何代码/布局/manifest 引用）
+- 移除 `ARCHITECTURE.md` —— 章节均描述本分支已删除的 LSPosed 形态，保留会误导
+- 移除 `RELEASING.md` —— 维护者自用的发版 SOP，**非 GPL 合规所需文件**；
+  其中对外部读者有用的构建/签名/校验命令已并入 `DEVELOPMENT.md`
+- 按单进程纯 App 形态**重写** `DEVELOPMENT.md`（剔除 LSPosed 模块元信息等失效章节）
 
 ---
 

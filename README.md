@@ -113,7 +113,6 @@ $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 - 签名方式：`app/build.gradle.kts` 中的 `signingConfigs.release` 读取
   `app2.keystore`，口令来源优先级为环境变量 `FXXK_KEYPASS` →
   Gradle 属性 `-PfxxkKeypass=`（CI 中走 Secrets）
-- 发布流程与合规检查清单见 [RELEASING.md](RELEASING.md)
 
 ## 安装
 
@@ -184,9 +183,7 @@ Mooncontroller/
 ├── build.gradle.kts      # AGP 8.5.2 + Kotlin 1.9.22（apply false）
 ├── settings.gradle.kts   # 模块声明与仓库
 ├── NOTICE.md             # 版权、许可与修改声明
-├── RELEASING.md          # 发版合规检查清单
 ├── ADAPTATION.md         # 设备适配说明（协议知识 / 踩坑 / 实测数据）
-├── ARCHITECTURE.md       # 系统架构文档
 ├── DEVELOPMENT.md        # 开发文档
 └── CHANGELOG.md          # 更新日志
 ```
@@ -199,11 +196,9 @@ Mooncontroller/
 | 文档 | 内容 | 对本分支的适用性 |
 |---|---|---|
 | [ADAPTATION.md](ADAPTATION.md) | 协议知识、踩坑经验、实测数据、BLE/9ECA 帧格式、ANC 设备码映射 | 协议部分**仍有效**；连接策略章节部分过时 |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 进程模型、跨进程通信、弹窗布局、协议架构 | ⚠️ **部分过时** —— 撰写于 LSPosed 双进程形态，弹窗与 Hook 章节已不适用 |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | 构建环境、签名、目录结构、版本号规范、调试、发布清单 | 构建与版本号规范**仍有效**；模块元信息章节已不适用 |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | 构建环境、签名、目录结构、版本号规范、依赖、组件、调试、发布清单 | ✅ 有效（已按本分支单进程纯 App 形态重写，剔除 LSPosed 模块章节） |
 | [CHANGELOG.md](CHANGELOG.md) | 按 `alpha.x.y` 逐条记录 | ✅ 有效（本分支条目已补在文件顶部） |
 | [NOTICE.md](NOTICE.md) | 版权归属、许可证、**本分支的逐项修改声明** | ✅ 有效 |
-| [RELEASING.md](RELEASING.md) | 发版流程与 GPL-3.0 合规 checklist | ✅ 有效 |
 
 > 版本号格式沿用上游约定 `alpha.x.y`：`x` 为里程碑、`y` 为迭代，
 > `versionCode` 单调递增。
