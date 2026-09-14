@@ -23,7 +23,7 @@
 ## 2. 版权声明
 
 - **上游部分**：Copyright (C) 2026 **bqj6666** 及 FxxkMoondrop 贡献者
-- **本分叉新增与修改部分**：Copyright (C) 2026 **YOUR_NAME**
+- **本分叉新增与修改部分**：Copyright (C) 2026 **guwen777**
 
 > 上游的原始版权声明、作者署名与许可证文本**均已完整保留**，未作任何删改。
 > `LICENSE` 文件是 GPL-3.0 的**逐字原文**，未作修改（GPL-3.0 明确禁止修改许可证文本本身）。
@@ -48,9 +48,9 @@
 - **修改起始日期**：2026-09-12
 - **修改的性质**：形态级重构。上游是「LSPosed/Xposed 模块 + 独立 App」双形态；
   本分叉**完全移除 LSPosed/Xposed 依赖**，转为**未 root 设备可直接使用的纯 App**。
-- **当前版本**：`alpha2.48`（versionCode 288）
+- **当前版本**：`alpha2.50`（versionCode 290）
 - **逐文件完整差异**：见 `git log`，或在 GitHub 上对比
-  `bqj6666/FxxkMoondrop:main...YOUR_GITHUB_USER:Mooncontroller:main`
+  `bqj6666/FxxkMoondrop:main...guwen777:Mooncontroller:main`
 
 ### 4.1 被删除的上游文件
 
@@ -70,6 +70,7 @@
 | `tools/post_edf.py` | EDF 注入 + 重签脚本，仅服务于模块形态 |
 | `SCOPE`、`SOURCE_URL`、`SUMMARY`、`docs/module/README.md` | LSPosed 模块仓库（Xposed-Modules-Repo）专用元数据 |
 | `screenshots/about.png`、`screenshots/fastpair.png` | 描绘的是已移除的「关于」页与 Fast Pair 弹窗，保留会误导读者 |
+| `screenshots/home.png`、`screenshots/settings.png` | 摄于上游版本，界面含已移除的「关于」页与顶部运行提示条（本分支改为左上角圆点），保留会误导读者（`alpha2.50` 移除） |
 | `CHANGELOG-alpha.md` | 上游内部日志，因含真实设备 MAC 而移除 |
 
 ### 4.2 新增的文件
@@ -135,13 +136,33 @@
 **文档**：`README.md` / `README.en.md` 全面改写为纯 App 形态；`CHANGELOG.md` 顶部补充本
 分叉条目；新增 `NOTICE.md`、`RELEASING.md`。本分叉**不予修改**的 `LICENSE` 保持原样。
 
+### 4.4 后续版本增量改动（alpha2.48 之后）
+
+4.1~4.3 是相对上游的**累计**改动；以下为本分叉自身版本推进的**增量**记录。
+
+**alpha2.49**（versionCode 289，2026-09-12）
+
+- **修复**：ANC 自定义映射在用户只修改部分档位时，未填写的档位回退到「名义默认映射」
+  `[1,2,3,4]` 而非该型号的档案映射（如 Golden Ages 2 的 `[1,2,4,3]`）。由于设备码 3 与 4
+  在不同型号上分别对应「抗风」与「透传」，该缺陷会导致部分机型上**透传与抗风两个按钮的功能互换**。
+  现改为按型号档案回退，并新增一次性迁移（`anc_map_migrated_v3`）清除历史残留；
+  设置页编辑任一档位时改为四档全量落库，避免其余档位被静默改写。
+- **诊断**：连接、断连、重连恢复链路补全 `AppLog` 记录（此前仅写入 Logcat）。
+
+**alpha2.50**（versionCode 290，2026-09-12）
+
+- **优化**：GAIA 下行命令增加 **1 秒窗口去重**，抑制多个调用方叠加造成的重复查询
+  （实测连接建立后 3.5 秒内曾发出 6 次 ANC 查询与 5 次电量查询）。
+- **诊断**：断连恢复链路（候选地址切换、连接挂起超时、扫描超时等分支）全量落 `AppLog`；
+  断开日志补充链路存活时长；后台轮询的「链路忙」日志改为 60 秒节流，避免日志被刷屏淹没。
+
 ---
 
 ## 5. 如何获取对应源代码（GPL-3.0 §6）
 
 GPL-3.0 要求：**分发目标代码（APK）时，必须一并提供对应的完整源代码。**
 
-- 本分叉源码：**<https://github.com/YOUR_GITHUB_USER/Mooncontroller>**
+- 本分叉源码：**<https://github.com/guwen777/Mooncontroller>**
 - 上游源码：<https://github.com/bqj6666/FxxkMoondrop>
 - 每个 Release 对应的源码版本，请以上述仓库中**同名 git tag** 的提交为准。
   tag 与 APK 的 `versionName` 一一对应（如 tag `alpha2.47` ↔ APK `alpha2.47`）。

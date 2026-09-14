@@ -91,16 +91,6 @@ keeps a **persistent notification control center** in the status bar.
 - **Simulation mode** — "Simulate connect / disconnect" in Settings lets you preview the
   notification without real earbuds
 
-## Screenshots
-
-> ⚠️ The screenshots in this repo were taken from the **upstream** build and **differ**
-> from this fork (upstream has an "About" tab and a top run-status banner; this fork has
-> removed the former and replaced the latter with a small dot in the top-left corner).
-
-| Overview | Settings |
-|---|---|
-| ![Overview](screenshots/home.png) | ![Settings](screenshots/settings.png) |
-
 ## Tech stack
 
 | Item | Value |
@@ -166,7 +156,7 @@ turn on **Settings → Keep-alive & Auto-start → Stay resident when idle** ins
 > Most "theoretically supported" and "unknown" models below are inferred at the chip
 > level and have not been verified individually. If you own one of them, please
 > **connect once and report the result in
-> [Issues](https://github.com/YOUR_GITHUB_USER/Mooncontroller/issues)**.
+> [Issues](https://github.com/guwen777/Mooncontroller/issues)**.
 
 ## Supported devices
 
@@ -207,7 +197,6 @@ Mooncontroller/
 ├── app/                  # Gradle application module (sourceSets point to ../src)
 │   └── src/main/         # AndroidManifest.xml / res / assets
 ├── src/                  # All Kotlin / Java sources (package com.fxxkmoondrop.secret)
-├── screenshots/          # Screenshots used by the README (taken from upstream)
 ├── gradle/               # Gradle wrapper (8.9)
 ├── NOTICE.md             # Copyright, license and modification notice
 ├── RELEASING.md          # Release compliance checklist
@@ -259,27 +248,20 @@ copyright.
 
 ## Changelog
 
-This fork's changes are logged at the top of [CHANGELOG.md](CHANGELOG.md); upstream
-history follows later in the same file.
+Full history: [CHANGELOG.md](CHANGELOG.md). This fork has diverged independently since `alpha2.42`:
 
-- **alpha2.48** — GitHub distribution wrap-up: added `NOTICE.md` (modification notice),
-  `RELEASING.md` (release compliance checklist) and an in-app "Open-source licenses"
-  page; README fully rewritten; real MAC addresses and other private data scrubbed;
-  leftover LSPosed module metadata and workflow removed
-- **alpha2.47** — `pollConnected` failures now logged to `AppLog`; disconnect diff
-  de-duplicated by device family, fixing empty-address `GAIA disconnected:` calls
-- **alpha2.46** — fixed GAIA link being torn down by the app itself every 10–11 s;
-  one-time migration of the background-monitoring switch; release signing chain added
-- **alpha2.45** — self-healing profile-proxy registration; broadcast fallback record for
-  connected devices; unnamed devices adopted by device family
-- **alpha2.44** — fixed ~20 s delay before the notification controls appeared
-  (LE address resolution picked the wrong LE Audio binding)
-- **alpha2.43** — spatial audio controls added to the notification; renamed to
-  **Mooncontroller**; new launcher icon; faster first GAIA connection
-- **alpha2.42** — **removed the LSPosed/Xposed form**, converting to a plain app usable
-  without root; removed the Fast Pair popup and system Bluetooth page injection; added
-  the persistent notification control center
-- Earlier versions: see [CHANGELOG.md](CHANGELOG.md) and the upstream repository
+| Version | Highlights |
+|---|---|
+| **alpha2.50** | 1-second de-duplication for GAIA downlink commands; the entire disconnect-recovery chain now logs to `AppLog` |
+| **alpha2.49** | Fixed swapped "Transparency / Wind-noise" buttons; added disconnect diagnostics |
+| **alpha2.48** | Distribution wrap-up: added `NOTICE.md`, `RELEASING.md` and the in-app licenses page; README rewritten; privacy scrub |
+| **alpha2.47** | Poll failures logged to `AppLog`; disconnect diff de-duplicated by device family |
+| **alpha2.46** | Fixed the GAIA link being torn down by the app every 10–11 s; one-time migration of the background-monitoring switch; release signing chain |
+| **alpha2.45** | Self-healing profile-proxy registration; broadcast fallback records; unnamed devices adopted by device family |
+| **alpha2.44** | Fixed the ~20 s delay before notification controls appeared (LE address wrongly resolved to an LE Audio binding) |
+| **alpha2.43** | Spatial audio added to the notification; renamed **Mooncontroller**; new launcher icon; faster first connection |
+| **alpha2.42** | **Removed the LSPosed/Xposed form** — now a plain app usable without root; popup removed, persistent notification control center added |
+| `alpha2.41.6` and earlier | Upstream versions — see the lower part of [CHANGELOG.md](CHANGELOG.md) |
 
 ## Disclaimer
 

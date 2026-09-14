@@ -129,7 +129,7 @@ git push origin main --follow-tags
   - `app-release.apk`（SHA-256: `…………`）
 
   ### 源码
-  - 本版本对应源码：https://github.com/YOUR_GITHUB_USER/Mooncontroller/tree/alpha2.48
+  - 本版本对应源码：https://github.com/guwen777/Mooncontroller/tree/alpha2.48
   - 基于上游 FxxkMoondrop（https://github.com/bqj6666/FxxkMoondrop），GPL-3.0 授权。
     完整版权与修改声明见 NOTICE.md。
 

@@ -1,6 +1,6 @@
 /*
  * Mooncontroller — Moondrop 耳机助手（FxxkMoondrop 二次开发版）
- * Copyright (C) 2026 YOUR_NAME
+ * Copyright (C) 2026 guwen777
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * 本文件由 Mooncontroller 分叉新增，上游：bqj6666/FxxkMoondrop（GPL-3.0）。

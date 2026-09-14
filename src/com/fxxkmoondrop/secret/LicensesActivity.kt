@@ -1,6 +1,6 @@
 /*
  * Mooncontroller — Moondrop 耳机助手（FxxkMoondrop 二次开发版）
- * Copyright (C) 2026 YOUR_NAME
+ * Copyright (C) 2026 guwen777
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * 本文件由 Mooncontroller 分叉新增，上游：bqj6666/FxxkMoondrop（GPL-3.0）。
@@ -390,8 +390,8 @@ class LicensesActivity : Activity() {
 
     companion object {
         // TODO: 发布前替换为你自己的 GitHub 用户名与署名
-        private const val FORK_AUTHOR = "YOUR_NAME"
-        private const val FORK_SOURCE_URL = "https://github.com/YOUR_GITHUB_USER/Mooncontroller"
+        private const val FORK_AUTHOR = "guwen777"
+        private const val FORK_SOURCE_URL = "https://github.com/guwen777/Mooncontroller"
         private const val UPSTREAM_URL = "https://github.com/bqj6666/FxxkMoondrop"
     }
 }

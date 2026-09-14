@@ -73,15 +73,6 @@
 - **中英文切换**：语言偏好（跟随系统 / 中文 / English），界面与通知文案随之切换
 - **模拟测试**：设置页内置「模拟连接 / 断开耳机」，无需真机即可预览常驻通知
 
-## 软件截图
-
-> ⚠️ 仓库内现有截图为上游版本所摄，界面与本分支**存在差异**
-> （上游有「关于」页与顶部运行提示条，本分支已分别移除与改为左上角圆点）。
-
-| 主页概览 | 设置 |
-|---|---|
-| ![主页](screenshots/home.png) | ![设置](screenshots/settings.png) |
-
 ## 技术栈
 
 | 项目 | 说明 |
@@ -144,7 +135,7 @@ $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 >
 > 下表**理论上支持**与**未知**的型号多为芯片级推断，尚未逐一实机验证。
 > 欢迎拥有对应耳机的用户**连接一次并把结果反馈到
-> [Issue](https://github.com/YOUR_GITHUB_USER/Mooncontroller/issues)**。
+> [Issue](https://github.com/guwen777/Mooncontroller/issues)**。
 
 ## 支持设备
 
@@ -189,7 +180,6 @@ Mooncontroller/
 ├── app/                  # Gradle 应用模块（sourceSets 指向 ../src）
 │   └── src/main/         # AndroidManifest.xml / res / assets
 ├── src/                  # 全部 Kotlin / Java 源码（包 com.fxxkmoondrop.secret）
-├── screenshots/          # README 用到的界面截图（上游版本所摄）
 ├── gradle/               # Gradle wrapper（8.9）
 ├── build.gradle.kts      # AGP 8.5.2 + Kotlin 1.9.22（apply false）
 ├── settings.gradle.kts   # 模块声明与仓库
@@ -243,22 +233,20 @@ App 运行时包含 AndroidX、Material Components、Kotlin 标准库与协程�
 
 ## 版本历史
 
-本分支的变更记录在 [CHANGELOG.md](CHANGELOG.md) 顶部；上游历史见该文件后段。
+完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。本分支自 `alpha2.42` 起独立演进：
 
-- **alpha2.48**：GitHub 分发收尾 —— 新增 `NOTICE.md`（修改声明）、`RELEASING.md`
-  （发版合规清单）与 App 内「开源许可」页；README 全面改写；清理真实 MAC 等隐私信息；
-  删除 LSPosed 模块残留元数据与 workflow
-- **alpha2.47**：`pollConnected` 失败落 `AppLog`；断开差集按设备族去重，
-  修复 `GAIA disconnected:` 空地址重复断开
-- **alpha2.46**：修复 GAIA 连接每 10~11 秒被自行掐断一次的抖动；后台监听开关
-  一次性迁移；补齐 release 签名链；产出可发布 APK
-- **alpha2.45**：`profile proxy` 注册自愈重试；广播兜底记录设备；无名设备按设备族认领
-- **alpha2.44**：修复连接后约 20 秒才出现通知控件（LE 地址解析错选 LE Audio 绑定）
-- **alpha2.43**：通知加入空间音频开关与追踪档位；应用改名为 **Mooncontroller**；
-  替换启动图标；优化 GAIA 首连时延
-- **alpha2.42**：**移除 LSPosed/Xposed 形态**，转为未 root 可用的纯 App 架构；
-  删除 Fast Pair 弹窗与系统蓝牙详情页注入；新增常驻通知控制中心
-- 更早版本见 [CHANGELOG.md](CHANGELOG.md) 与上游仓库
+| 版本 | 变更要点 |
+|---|---|
+| **alpha2.50** | GAIA 下行命令 1 秒窗口去重；断连恢复链路全量落 `AppLog` |
+| **alpha2.49** | 修复「透传 / 抗风按钮互换」；补齐断连诊断日志 |
+| **alpha2.48** | 分发收尾：新增 `NOTICE.md`、`RELEASING.md`、App 内开源许可页；README 改写；隐私清理 |
+| **alpha2.47** | 轮询失败落 `AppLog`；断开差集按设备族去重 |
+| **alpha2.46** | 修复 GAIA 连接每 10~11 秒被自行掐断的抖动；后台监听开关一次性迁移；打通 release 签名 |
+| **alpha2.45** | profile proxy 注册自愈；广播兜底记录设备；无名设备按设备族认领 |
+| **alpha2.44** | 修复连接后约 20 秒才出现通知控件（LE 地址误选 LE Audio 绑定） |
+| **alpha2.43** | 通知加入空间音频；应用改名 **Mooncontroller**；替换启动图标；优化首连时延 |
+| **alpha2.42** | **移除 LSPosed/Xposed 形态**，转为未 root 可用的纯 App；删弹窗、加常驻通知控制中心 |
+| `alpha2.41.6` 及更早 | 上游版本，见 [CHANGELOG.md](CHANGELOG.md) 后段 |
 
 ## 免责声明
 
