@@ -1,86 +1,86 @@
-# FxxkMoondrop 适配说明
+# FxxkMoondrop Adaptation Notes
 
-> 本文档记录 FxxkMoondrop 项目在 Moondrop 耳机适配过程中积累的协议知识、踩坑经验和实测数据。
+> This document records the protocol knowledge, lessons learned, and real-device test data gathered while adapting the FxxkMoondrop project to Moondrop headphones.
 
-## 设备与连接
+## Devices and Connectivity
 
-| 项目 | 说明 |
+| Item | Description |
 |---|---|
-| 目标设备 | Moondrop 全系列高通 QCC 耳机（GAIA V3/V4）+ 中科蓝讯耳机（9ECA） |
-| 已实测 | 梦回2 / Golden Ages 2（GA2），TWS-01 定制 SoC；布丁 PUDDING（MD-TWS-056）；太空漫游2 / Space Travel 2（BT8932F 蓝讯） |
-| 连接方式 | GA2: BLE GATT 直连；布丁: Classic Bluetooth RFCOMM / SPP；太空漫游2: BLE GATT 直连 |
-| 业务协议 | Qualcomm GAIA V3 over BLE（GA2）/ GAIA V4 over RFCOMM（布丁）/ GAIA V3（ANC）+ 9ECA 私有协议（太空漫游2） |
-| 包名 | `com.fxxkmoondrop.secret` |
+| Target devices | All Moondrop Qualcomm QCC earphones (GAIA V3/V4) + Bluetrum-based headphones (9ECA) |
+| Tested | 梦回2 / Golden Ages 2 (GA2), TWS-01 custom SoC; 布丁 PUDDING (MD-TWS-056); 太空漫游2 / Space Travel 2 (Bluetrum BT8932F) |
+| Connection method | GA2: direct BLE GATT; Pudding: Classic Bluetooth RFCOMM / SPP; Space Travel 2: direct BLE GATT |
+| Application protocol | Qualcomm GAIA V3 over BLE (GA2) / GAIA V4 over RFCOMM (Pudding) / GAIA V3 (ANC) + private 9ECA protocol (Space Travel 2) |
+| Package name | `com.fxxkmoondrop.secret` |
 
-### BLE GATT 服务与特征 UUID
+### BLE GATT Service and Characteristic UUIDs
 
-| 用途 | UUID |
+| Purpose | UUID |
 |---|---|
 | GAIA Service | `00001100-d102-11e1-9b23-00025b00a5a5` |
-| Command（写入） | `00001101-d102-11e1-9b23-00025b00a5a5` |
-| Response（通知） | `00001102-d102-11e1-9b23-00025b00a5a5` |
-| Data（通知） | `00001103-d102-11e1-9b23-00025b00a5a5` |
+| Command (write) | `00001101-d102-11e1-9b23-00025b00a5a5` |
+| Response (notify) | `00001102-d102-11e1-9b23-00025b00a5a5` |
+| Data (notify) | `00001103-d102-11e1-9b23-00025b00a5a5` |
 | CCCD | `00002902-0000-1000-8000-00805f9b34fb` |
 
-> 注意：GA2 存在双地址问题——系统配对使用的 PUBLIC 地址无法直接走 BLE GATT，必须发现真实的 LE 随机地址。详见下文「连接策略」。
+> Note: GA2 has a dual-address problem. The PUBLIC address used for system pairing cannot be used directly for BLE GATT; the real LE random address must be discovered. See "Connection Strategy" below.
 
-## GAIA V3 包格式
+## GAIA V3 Packet Format
 
 ```
 [vendor 2B BE][commandValue 2B BE][payload...]
 ```
 
-- `vendor = 0x001D`（Qualcomm）
+- `vendor = 0x001D` (Qualcomm)
 - `commandValue = (feature << 9) | (type << 7) | command`
 - type: `0 = COMMAND`, `1 = NOTIFICATION`, `2 = RESPONSE`
 
-示例：查询 ANC V2 当前模式（feature=32, cmd=3, type=COMMAND）
+Example: query the current ANC V2 mode (feature=32, cmd=3, type=COMMAND)
 ```
 TX: 00 1D 40 03
 RX: 00 1D C0 03 <mode>
 ```
 
-## 噪声控制
+## Noise Control
 
-### 三条 ANC 路径
+### Three ANC Paths
 
-FxxkMoondrop 运行时自动探测耳机支持哪条 ANC 路径，不硬编码型号：
+FxxkMoondrop detects at runtime which ANC path the headphones support, without hardcoding models:
 
-| 路径 | Feature ID | 探测条件 | GET 命令 | SET 命令 |
+| Path | Feature ID | Detection condition | GET command | SET command |
 |---|---|---|---|---|
-| ANC V1 | 2 | BASIC 特性位图含 bit1 | cmd=1 (GET_ANC_STATE) | cmd=2 (SET_ANC_STATE) |
-| AudioCuration | 8 | BASIC 特性位图含 bit3 | cmd=3 (GET_CURRENT_MODE) | cmd=4 (SET_MODE) |
-| ANC V2 | 32 | BASIC 特性位图含 bit5 | cmd=3 (GET_CURRENT_MODE) | cmd=4 (SET_CURRENT_MODE) |
+| ANC V1 | 2 | BASIC feature bitmap has bit1 | cmd=1 (GET_ANC_STATE) | cmd=2 (SET_ANC_STATE) |
+| AudioCuration | 8 | BASIC feature bitmap has bit3 | cmd=3 (GET_CURRENT_MODE) | cmd=4 (SET_MODE) |
+| ANC V2 | 32 | BASIC feature bitmap has bit5 | cmd=3 (GET_CURRENT_MODE) | cmd=4 (SET_CURRENT_MODE) |
 
-探测流程：连接成功 → 查询 `BASIC.GET_SUPPORTED_FEATURES` → 按位图判断 → 锁定 ancPath → 后续读写走该路径。断连和每次新 GATT 会话均重置探测状态并超时自愈重发。
+Detection flow: connection succeeds → query `BASIC.GET_SUPPORTED_FEATURES` → evaluate the bitmap → lock in ancPath → all later reads and writes use that path. Detection state is reset on disconnect and on every new GATT session, and the query self-heals by resending on timeout.
 
-### GA2 实测 ANC 设备码映射
+### Measured GA2 ANC Device Code Mapping
 
-> ⚠️ SET 和 GET 的映射**不同**！这是 GA2 固件的特殊行为，直接使用 AudioCuration 名义编码会导致按钮错乱。
+> ⚠️ The SET and GET mappings are **different**! This is special behavior in the GA2 firmware. Using the nominal AudioCuration encoding directly will scramble the buttons.
 
-**SET 方向（UI → 设备码）：**
+**SET direction (UI → device code):**
 
-| UI 模式 | 设备码 |
+| UI mode | Device code |
 |---|---|
-| 关闭 | 1 |
-| 降噪 | 2 |
-| 透传 | 4 |
-| 抗风 | 3 |
+| Off | 1 |
+| Noise cancellation | 2 |
+| Transparency | 4 |
+| Anti-wind | 3 |
 
-**GET 方向（设备码 → UI）：**
+**GET direction (device code → UI):**
 
-固件读回是 **0-based** 直传，与 SET 的 1-based 枚举不同：
+The firmware returns a **0-based** value directly, unlike the 1-based enum used by SET:
 
-| 设备码 | UI 模式 |
+| Device code | UI mode |
 |---|---|
-| 0 | 关闭 |
-| 1 | 降噪 |
-| 2 | 透传 |
-| 3 | 抗风 |
+| 0 | Off |
+| 1 | Noise cancellation |
+| 2 | Transparency |
+| 3 | Anti-wind |
 
-### ANC V2 模式枚举（官方 App AncV2Handler）
+### ANC V2 Mode Enum (official app's AncV2Handler)
 
-| 模式 | 值 |
+| Mode | Value |
 |---|---|
 | OFF | 0 |
 | ON | 1 |
@@ -89,308 +89,308 @@ FxxkMoondrop 运行时自动探测耳机支持哪条 ANC 路径，不硬编码�
 | ADAPTIVE | 4 |
 | LIVE | 5 |
 
-### AudioCuration 高级命令
+### Advanced AudioCuration Commands
 
-除了基本的 GET/SET_MODE，AudioCuration 还包含丰富的子功能（部分 GA2 不稳定支持）：
+Besides basic GET/SET_MODE, AudioCuration includes many sub-functions (some are not reliably supported on GA2):
 
-| 命令 | ID | 说明 |
+| Command | ID | Description |
 |---|---|---|
-| GET_AC_STATE | 0 | AC 开关状态 |
-| SET_AC_STATE | 1 | 设置 AC 开关 |
-| GET_MODES_COUNT | 2 | 可用模式数 |
-| GET_CURRENT_MODE | 3 | 当前模式 ← **GA2 稳定** |
-| SET_MODE | 4 | 设置模式 ← **GA2 稳定** |
-| GET_GAIN | 5 | 透传增益 |
-| SET_GAIN | 6 | 设置透传增益 |
-| GET_TOGGLE_CONFIGURATION | 8 | 触控切换配置 |
-| SET_TOGGLE_CONFIGURATION | 9 | 设置触控切换 |
-| GET_WIND_NOISE_DETECTION_STATE | 23 | 风噪检测状态 |
-| SET_WIND_NOISE_DETECTION_STATE | 24 | 设置风噪检测 |
-| GET_CURRENT_ANC_SWITCH_CONF | 41 | 当前 ANC 切换配置 ← **GA2 对此回包不稳定，不推荐** |
-| SET_ANC_SWITCH_CONF | 42 | 设置 ANC 切换配置 |
+| GET_AC_STATE | 0 | AC on/off state |
+| SET_AC_STATE | 1 | Turn AC on/off |
+| GET_MODES_COUNT | 2 | Number of available modes |
+| GET_CURRENT_MODE | 3 | Current mode ← **stable on GA2** |
+| SET_MODE | 4 | Set mode ← **stable on GA2** |
+| GET_GAIN | 5 | Transparency gain |
+| SET_GAIN | 6 | Set transparency gain |
+| GET_TOGGLE_CONFIGURATION | 8 | Touch toggle configuration |
+| SET_TOGGLE_CONFIGURATION | 9 | Set touch toggle configuration |
+| GET_WIND_NOISE_DETECTION_STATE | 23 | Wind noise detection state |
+| SET_WIND_NOISE_DETECTION_STATE | 24 | Set wind noise detection |
+| GET_CURRENT_ANC_SWITCH_CONF | 41 | Current ANC switch configuration ← **unstable replies on GA2, not recommended** |
+| SET_ANC_SWITCH_CONF | 42 | Set ANC switch configuration |
 
-> 踩坑：GA2 对 cmd=41 (GET_CURRENT_ANC_SWITCH_CONF) 回包不稳定，会导致 ancPath 卡死在 -1。alpha2.25 回退到 cmd=3 (GET_MODE) 解决。
+> Pitfall: GA2 replies to cmd=41 (GET_CURRENT_ANC_SWITCH_CONF) unreliably, which leaves ancPath stuck at -1. alpha2.25 fixed this by reverting to cmd=3 (GET_MODE).
 
-### 型号档案库（AncProfileLib）
+### Model Profile Library (AncProfileLib)
 
-未实测型号回退默认映射（AC 名义编码 1=关 / 2=降噪 / 3=透传 / 4=抗风）。新型号实测确认后追加到 `AncProfileLib.PROFILES`，按设备名关键字匹配。用户可在设置页自定义映射，优先级最高。
+Untested models fall back to the default mapping (nominal AC encoding: 1=off / 2=noise cancellation / 3=transparency / 4=anti-wind). Once a new model has been verified on a real device, it is appended to `AncProfileLib.PROFILES` and matched by device-name keyword. Users can define a custom mapping on the settings page, which takes highest priority.
 
-`SPACE TRAVEL 2` 档案（alpha2.41.0 加入，2026-09-01 真机双向实测）：BT8932F 蓝讯主控（9ECA），无空间音频、三档增益；ANC 走 AudioCuration 通道，映射 `[1,2,4,3]`（同 GA2：设备码 1=关/2=降/3=抗风/4=透传）；增益 `gainMap=[2,1,0]`（gainLabels=`["低","中","高"]`，设备码 0=高/1=中/2=低，反向于恒等，alpha2.41.5 修正）。
+`SPACE TRAVEL 2` profile (added in alpha2.41.0; verified in both directions on a real device on 2026-09-01): Bluetrum BT8932F main chip (9ECA), no spatial audio, three gain levels; ANC goes through the AudioCuration channel with mapping `[1,2,4,3]` (same as GA2: device code 1=off / 2=NC / 3=anti-wind / 4=transparency); gain `gainMap=[2,1,0]` (gainLabels=`["低","中","高"]`, i.e. low/medium/high; device code 0=high / 1=medium / 2=low, the reverse of identity mapping; fixed in alpha2.41.5).
 
-## 电量
+## Battery
 
-### GAIA V3 电量查询
+### GAIA V3 Battery Query
 
 ```
 TX: feature=13 (BATTERY), cmd=1 (GET_BATTERY_LEVELS), payload=[1, 2]
 ```
 
-payload 中 `[1, 2]` 表示查询左耳(1)和右耳(2)。
+The `[1, 2]` in the payload requests the left earbud (1) and right earbud (2).
 
-| Battery ID | 含义 |
+| Battery ID | Meaning |
 |---|---|
-| 1 | 左耳 |
-| 2 | 右耳 |
-| 3 | 充电盒 |
+| 1 | Left earbud |
+| 2 | Right earbud |
+| 3 | Charging case |
 
-回包中每个 byte 对应一个 batteryId 的电量百分比。GA2 实测仅返回左右耳，无充电盒。
+Each byte in the reply is the battery percentage for the corresponding batteryId. In testing, GA2 returns only the left and right earbuds, not the charging case.
 
-> GA2 不通过 Android 系统的 `BluetoothBattery` API 提供电量，必须走 GAIA 协议直读。
+> GA2 does not report battery level through Android's `BluetoothBattery` API; it must be read directly over GAIA.
 
-## Moondrop 私有协议（9ECA0000 BleSourceSwitch）
+## Moondrop Private Protocol (9ECA0000 BleSourceSwitch)
 
-> 适用于中科蓝讯（Bluetrum）主控耳机（猫饼 NEKOCAKE / 太空漫游2 / 音乐胶囊等）。
+> Applies to headphones with Bluetrum main chips (猫饼 NEKOCAKE / 太空漫游2 Space Travel 2 / 音乐胶囊 Music Capsule, etc.).
 
-### BLE GATT 服务
+### BLE GATT Service
 
-| 用途 | UUID |
+| Purpose | UUID |
 |---|---|
 | Service | `9eca0000-7f3a-4f32-9a38-a91b2c6e0100` |
-| Command（写入） | `9eca0001-...` |
-| Response（通知） | `9eca0002-...` |
-| Notification（通知） | `9eca0003-...` |
-| Capability（直读） | `9eca0004-...` |
-| Firmware Info（直读） | `9eca0005-...` |
+| Command (write) | `9eca0001-...` |
+| Response (notify) | `9eca0002-...` |
+| Notification (notify) | `9eca0003-...` |
+| Capability (direct read) | `9eca0004-...` |
+| Firmware Info (direct read) | `9eca0005-...` |
 
-### 帧格式
+### Frame Format
 
 ```
 [0xA5][0x01][frameType][commandId][seq][payloadLen][payload ≤ 14 bytes]
 ```
 
-| 字段 | 说明 |
+| Field | Description |
 |---|---|
-| Magic | `0xA5` 固定 |
-| Version | `0x01` 固定 |
+| Magic | `0xA5`, fixed |
+| Version | `0x01`, fixed |
 | frameType | 1=COMMAND, 2=RESPONSE, 3=NOTIFICATION |
-| seq | 序列号，请求与回包匹配 |
-| payloadLen | 最大 14 字节 |
+| seq | Sequence number, used to match requests with replies |
+| payloadLen | Maximum 14 bytes |
 
-### 命令列表
+### Command List
 
-| 命令 | ID | 说明 |
+| Command | ID | Description |
 |---|---|---|
-| GET_AUDIO_SOURCE | 1 | 查询当前音源 |
-| SET_AUDIO_SOURCE | 2 | 切换音源（sourceId + options + fadeSec） |
-| GET_CAPABILITY | 3 | 查询能力页 |
-| GET_FW_VERSION | 4 | 查询固件版本 |
-| GET_DEVICE_VOLUME | 5 | 查询设备音量 |
-| SET_DEVICE_VOLUME | 6 | 设置音量（left, right, mute） |
-| GET_PRESET_EQ | 7 | 查询预设 EQ 列表 |
-| SET_PRESET_EQ | 8 | 设置预设 EQ |
-| GET_PEQ_CONFIG | 9 | 查询 PEQ 配置 |
-| SET_PEQ_PREGAIN | 10 | 设置 PEQ 前置增益 |
-| GET_PEQ_POINT | 11 | 查询 PEQ 点 |
-| SET_PEQ_POINT | 12 | 设置 PEQ 点 |
-| COMMIT_PEQ | 13 | 提交 PEQ |
-| GET_MIC_GAIN | 14 | 查询麦克风增益 |
-| SET_MIC_GAIN | 15 | 设置麦克风增益 |
-| PING | 127 | 心跳 |
+| GET_AUDIO_SOURCE | 1 | Query current audio source |
+| SET_AUDIO_SOURCE | 2 | Switch audio source (sourceId + options + fadeSec) |
+| GET_CAPABILITY | 3 | Query capability page |
+| GET_FW_VERSION | 4 | Query firmware version |
+| GET_DEVICE_VOLUME | 5 | Query device volume |
+| SET_DEVICE_VOLUME | 6 | Set volume (left, right, mute) |
+| GET_PRESET_EQ | 7 | Query preset EQ list |
+| SET_PRESET_EQ | 8 | Set preset EQ |
+| GET_PEQ_CONFIG | 9 | Query PEQ configuration |
+| SET_PEQ_PREGAIN | 10 | Set PEQ pre-gain |
+| GET_PEQ_POINT | 11 | Query PEQ point |
+| SET_PEQ_POINT | 12 | Set PEQ point |
+| COMMIT_PEQ | 13 | Commit PEQ |
+| GET_MIC_GAIN | 14 | Query microphone gain |
+| SET_MIC_GAIN | 15 | Set microphone gain |
+| PING | 127 | Heartbeat |
 
-### 音源 ID
+### Audio Source IDs
 
-| 音源 | ID |
+| Audio source | ID |
 |---|---|
-| 蓝牙 | 0 |
-| USB 音频 | 1 |
-| 2.4G 无线 | 2 |
+| Bluetooth | 0 |
+| USB audio | 1 |
+| 2.4G wireless | 2 |
 | AUX Line-In | 3 |
-| 光纤 SPDIF | 4 |
-| 同轴 Coaxial | 5 |
+| Optical SPDIF | 4 |
+| Coaxial | 5 |
 | HDMI ARC | 6 |
-| 本地播放 | 7 |
-| 自动选择 | 127 |
-| 无信号 | 254 |
+| Local playback | 7 |
+| Auto select | 127 |
+| No signal | 254 |
 
-### 9ECA 与 GAIA 共存
+### Coexistence of 9ECA and GAIA
 
-9ECA 服务和 GAIA 服务可以在同一个 GATT 连接中并存。FxxkMoondrop 连接后同时探测两种服务，存在 9ECA 则初始化 `BleSourceSwitchClient` 复用同一 GATT 连接。两条协议互不干扰。
+The 9ECA and GAIA services can coexist on the same GATT connection. After connecting, FxxkMoondrop probes for both services; if 9ECA is present, it initializes `BleSourceSwitchClient`, reusing the same GATT connection. The two protocols do not interfere with each other.
 
-## 连接策略
+## Connection Strategy
 
-### 双地址问题
+### The Dual-Address Problem
 
-GA2（DUAL 模式）存在两个蓝牙地址：
-- **PUBLIC 地址**：系统配对使用的地址，走 Classic BT profile（A2DP/HFP）
-- **LE 随机地址**：BLE GATT 通信必须使用的地址
+GA2 (DUAL mode) has two Bluetooth addresses:
+- **PUBLIC address**: used for system pairing; goes through Classic BT profiles (A2DP/HFP)
+- **LE random address**: must be used for BLE GATT communication
 
-系统 `BluetoothAdapter.getBondedDevices()` 返回的是 PUBLIC 地址，直接用它发起 GATT 连接会等待后台广播超时。
+The system's `BluetoothAdapter.getBondedDevices()` returns the PUBLIC address. Initiating a GATT connection with it directly ends up waiting until the background advertising timeout.
 
-### 动态 LE 地址发现
+### Dynamic LE Address Discovery
 
-FxxkMoondrop 不硬编码任何 LE 地址，采用自愈闭环：
+FxxkMoondrop hardcodes no LE address and uses a self-healing loop:
 
 ```
-无缓存 → 请求 GMS 扫描 → GMS BLE 扫描发现耳机 LE 地址 → 推送给应用
-→ 连接成功 → 写回缓存文件/SharedPreferences → 下次秒连
-→ 地址变化自动重新发现
+No cache → request GMS scan → GMS BLE scan finds the headphones' LE address → push it to the app
+→ connection succeeds → write back to cache file/SharedPreferences → instant connection next time
+→ automatically rediscover if the address changes
 ```
 
-### GMS 扫描注入（LSPosed 模块）
+### GMS Scan Injection (LSPosed Module)
 
-LSPosed 模块 Hook `com.google.android.gms` 进程，注入 BroadcastReceiver 接收应用的扫描请求广播。收到请求后调用 GMS 自身的 `BluetoothLeScanner` 进行 BLE 扫描，按设备名过滤结果，将发现的 LE 地址回传给应用。
+The LSPosed module hooks the `com.google.android.gms` process and injects a BroadcastReceiver to receive scan-request broadcasts from the app. On receiving a request, it calls GMS's own `BluetoothLeScanner` to run a BLE scan, filters results by device name, and returns the discovered LE address to the app.
 
-扫描节流：30 秒内仅允许一次扫描请求，防止频繁唤醒。
+Scan throttling: only one scan request is allowed every 30 seconds, to prevent frequent wake-ups.
 
-扫描结果按名称匹配 `moondrop` 关键字（不区分大小写），命中后持久化到应用私有目录。
+Scan results are matched by name against the keyword `moondrop` (case-insensitive). On a match, the address is persisted to the app's private directory.
 
-## Fast Pair 弹窗集成
+## Fast Pair Popup Integration
 
-### Google Fast Pair 半屏弹窗
+### Google Fast Pair Half-Sheet
 
-通过 Hook GMS 的 `HalfSheetActivity`，注入自定义设备名和图标：
+By hooking GMS's `HalfSheetActivity`, a custom device name and icon are injected:
 
-1. Hook `dtes.f(Context)` 方法——修改设备名字段（`dtok.l` / `dtok.i`）
-2. Hook `dthi.O(ImageView, dtok)` 方法——注入自定义设备图标 Bitmap
-3. Hook `HalfSheetActivity` 生命周期——在弹窗显示后注入 ANC 控制按钮
+1. Hook the `dtes.f(Context)` method to modify the device name fields (`dtok.l` / `dtok.i`)
+2. Hook the `dthi.O(ImageView, dtok)` method to inject a custom device icon Bitmap
+3. Hook the `HalfSheetActivity` lifecycle to inject ANC control buttons after the popup appears
 
-### 应用自带悬浮卡片（已经废弃）
+### Built-in Floating Card (Deprecated)
 
-不依赖 Xposed，通过 `WindowManager` 添加 TYPE_APPLICATION_OVERLAY 窗口。设置页可切换两种模式。
+Does not depend on Xposed; adds a TYPE_APPLICATION_OVERLAY window via `WindowManager`. The settings page can switch between the two modes.
 
-## LSPosed 模块架构
+## LSPosed Module Architecture
 
-### 入口
+### Entry Point
 
-- 入口类：`com.fxxkmoondrop.secret.XposedEntry`
-- 继承 `XposedModule`（libxposed API 102，LSPosed ≥ 2.1.1）
-- 资源声明：`META-INF/xposed/{java_init.list, module.prop, scope.list}`
+- Entry class: `com.fxxkmoondrop.secret.XposedEntry`
+- Extends `XposedModule` (libxposed API 102, LSPosed ≥ 2.1.1)
+- Resource declarations: `META-INF/xposed/{java_init.list, module.prop, scope.list}`
 
-### 作用域
+### Scope
 
-| 包名 | 用途 |
+| Package | Purpose |
 |---|---|
-| `com.google.android.gms` | Fast Pair 弹窗注入 + BLE 扫描能力借道 |
-| `com.android.settings` | 设置页注入耳机入口（准备实现） |
-| `com.android.bluetooth` | A2DP 连接状态监听 |
-| `com.moondroplab.moondrop.moondrop_app` | Hook 官方 App 的 ANC 控制路径（逆向参考） |
+| `com.google.android.gms` | Fast Pair popup injection + borrowing its BLE scanning capability |
+| `com.android.settings` | Inject a headphone entry into Settings (planned) |
+| `com.android.bluetooth` | Monitor A2DP connection state |
+| `com.moondroplab.moondrop.moondrop_app` | Hook the official app's ANC control path (reverse-engineering reference) |
 
-### 模块功能
+### Module Functions
 
-| Hook 目标 | 功能 |
+| Hook target | Function |
 |---|---|
-| GMS `dtes.f` | 修改弹窗设备名 |
-| GMS `dthi.O` | 注入弹窗设备图标 |
-| GMS `HalfSheetActivity` | 弹窗内注入 ANC 按钮 |
-| Settings `AdvancedConnectedDeviceDashboardFragment` | 设置页注入耳机入口 |
-| Bluetooth A2DP 状态 | 连接时静默拉起 App / 断开时停止进程 |
-| Moondrop App `AncV2Handler` | 逆向参考官方 ANC 控制路径 |
+| GMS `dtes.f` | Modify the popup's device name |
+| GMS `dthi.O` | Inject the popup's device icon |
+| GMS `HalfSheetActivity` | Inject ANC buttons into the popup |
+| Settings `AdvancedConnectedDeviceDashboardFragment` | Inject a headphone entry into Settings |
+| Bluetooth A2DP state | Silently launch the app on connect / stop the process on disconnect |
+| Moondrop App `AncV2Handler` | Reverse-engineering reference for the official ANC control path |
 
-## 问题记录
+## Issue Log
 
-### 1. ANC 刷新跳回关闭（alpha2.23-2.29）
+### 1. ANC jumps back to Off on refresh (alpha2.23-2.29)
 
-现象：设置 ANC 模式后刷新，按钮状态跳回关闭。
+Symptom: after setting an ANC mode and refreshing, the button state jumps back to Off.
 
-根因：`connectedDeviceName` 为空时 `AncProfileLib.resolve()` 回退默认映射，而 GA2 的默认映射与实测映射不同（3 和 4 颠倒）。GET 方向又是 0-based，与 SET 的 1-based 不同。
+Root cause: when `connectedDeviceName` is empty, `AncProfileLib.resolve()` falls back to the default mapping, and GA2's default mapping differs from its measured mapping (3 and 4 are swapped). In addition, GET is 0-based, unlike the 1-based SET.
 
-修复：连接成功后确保 `connectedDeviceName` 正确赋值；GET/SET 双向映射分离。
+Fix: ensure `connectedDeviceName` is assigned correctly after connecting; separate the GET and SET mappings.
 
-### 2. 能力探测卡死 ancPath=-1（alpha2.19）
+### 2. Capability detection stuck at ancPath=-1 (alpha2.19)
 
-现象：首次连接后 ANC 完全不可用，`ancPath` 始终为 -1。
+Symptom: ANC is completely unavailable after the first connection; `ancPath` stays at -1.
 
-根因：探测标志一旦设置永不重置，断连后重新连接时跳过探测。
+Root cause: once set, the detection flag was never reset, so detection was skipped on reconnection.
 
-修复：断连和每次新 GATT 会话均重置探测状态，超时后自动重发探测命令。
+Fix: reset detection state on disconnect and on every new GATT session; automatically resend the detection command on timeout.
 
-### 3. cmd=41 回包不稳定（alpha2.25）
+### 3. Unstable replies to cmd=41 (alpha2.25)
 
-现象：使用 `GET_CURRENT_ANC_SWITCH_CONF` (cmd=41) 查询 ANC 状态时，GA2 回包不稳定。
+Symptom: when querying ANC state with `GET_CURRENT_ANC_SWITCH_CONF` (cmd=41), GA2 replies unreliably.
 
-修复：回退到 `GET_MODE` (cmd=3)，GA2 对 cmd=3 回包稳定。
+Fix: revert to `GET_MODE` (cmd=3); GA2 replies to cmd=3 reliably.
 
-### 4. 假连接（alpha2.18）
+### 4. False connection (alpha2.18)
 
-现象：耳机已物理断开，但 App 仍显示「已连接」。
+Symptom: the headphones are physically disconnected, but the app still shows "Connected".
 
-根因：陈旧 GATT 缓存 + 双地址自我反馈（PUBLIC 地址连上 PUBLIC 地址）。
+Root cause: stale GATT cache + dual-address self-feedback (a PUBLIC address connecting to a PUBLIC address).
 
-修复：断连时清空所有缓存地址；连接成功后校验 GATT 服务是否包含 GAIA Service UUID。
+Fix: clear all cached addresses on disconnect; after connecting, verify that the GATT services include the GAIA Service UUID.
 
-### 5. GA2 连接 12 秒超时（alpha2.20-2.21）
+### 5. GA2 12-second connection timeout (alpha2.20-2.21)
 
-现象：开盖后需 12 秒才连上，经常超时。
+Symptom: after opening the case, connecting takes 12 seconds and often times out.
 
-根因：使用 bonded PUBLIC 地址发起 GATT 连接，等待后台广播超时后轮换。
+Root cause: the GATT connection was initiated with the bonded PUBLIC address, rotating only after the background advertising timeout.
 
-修复：优先使用已学习的 LE 随机地址；无缓存时通过 GMS 扫描发现真实 LE 地址。
+Fix: prefer the previously learned LE random address; if none is cached, discover the real LE address via GMS scan.
 
-## 已知限制
+## Known Limitations
 
-- GA2 无充电盒电量读取（GAIA 回包仅含左右耳）
-- 无增益控制和指示灯控制（GA2 固件未暴露相关 feature）
-- 9ECA 协议客户端已实现但未经实机验证
-- Fast Pair 弹窗依赖完整 GMS，ColorOS 需额外模块
+- GA2 cannot report charging case battery level (GAIA replies contain only the left and right earbuds)
+- No gain control or indicator light control (GA2 firmware does not expose these features)
+- The 9ECA protocol client is implemented but not verified on real hardware
+- The Fast Pair popup depends on a full GMS installation; ColorOS requires an extra module
 
 ---
 
-## 布丁 PUDDING（MD-TWS-056）适配
+## 布丁 PUDDING (MD-TWS-056) Adaptation
 
-> 基于 [PuddingPods](https://github.com/lingbai-rong/PuddingPods) 项目协议文档完成适配。
+> Adapted based on the protocol documentation of the [PuddingPods](https://github.com/lingbai-rong/PuddingPods) project.
 
-### 连接方式
+### Connection Method
 
-布丁与 GA2 的关键区别在于**传输层**：
+The key difference between Pudding and GA2 is the **transport layer**:
 
-| 项 | GA2 | 布丁 PUDDING |
+| Item | GA2 | 布丁 PUDDING |
 |---|---|---|
-| 传输 | BLE GATT | Classic BT RFCOMM / SPP |
-| 协议 | GAIA V3 | GAIA V4 |
-| UUID | `00001100-...`（GATT Service） | `00001101-0000-1000-8000-00805f9b34fb`（SPP） |
-| 双地址 | 是（PUBLIC + LE 随机） | 否（Classic BT 直连） |
+| Transport | BLE GATT | Classic BT RFCOMM / SPP |
+| Protocol | GAIA V3 | GAIA V4 |
+| UUID | `00001100-...` (GATT Service) | `00001101-0000-1000-8000-00805f9b34fb` (SPP) |
+| Dual address | Yes (PUBLIC + LE random) | No (direct Classic BT connection) |
 
-GAIA 包格式与 V3 相同：`[vendor 2B BE][commandValue 2B BE][payload...]`，`vendor = 0x001D`。
+The GAIA packet format is the same as V3: `[vendor 2B BE][commandValue 2B BE][payload...]`, with `vendor = 0x001D`.
 
-### ANC 噪声控制
+### ANC Noise Control
 
-布丁走 ANC V2 路径（feature=32 / 0x20），与 GA2 相同的 feature ID，但模式枚举更丰富（5 档）：
+Pudding uses the ANC V2 path (feature=32 / 0x20), the same feature ID as GA2, but with a richer mode enum (5 levels):
 
-**SET 方向（TX: `00 1D 40 04 <mode>`，RX: `00 1D 41 04 <mode>`）：**
+**SET direction (TX: `00 1D 40 04 <mode>`, RX: `00 1D 41 04 <mode>`):**
 
-| 功能 | mode |
+| Function | mode |
 |---|---|
-| 关闭 | 0x00 |
-| 自适应降噪 | 0x01 |
-| 通透 | 0x02 |
-| 抗风噪 | 0x03 |
-| 基础降噪 | 0x04 |
+| Off | 0x00 |
+| Adaptive noise cancellation | 0x01 |
+| Transparency | 0x02 |
+| Wind noise reduction | 0x03 |
+| Basic noise cancellation | 0x04 |
 
-> 与 GA2 的区别：GA2 仅 4 档（关/降噪/透传/抗风），布丁增加「自适应降噪」并将「基础降噪」独立为 0x04。
+> Difference from GA2: GA2 has only 4 levels (off / NC / transparency / anti-wind). Pudding adds "adaptive noise cancellation" and makes "basic noise cancellation" a separate 0x04.
 
-### 电量
+### Battery
 
-布丁支持三路电量（含充电盒），GA2 仅左右耳：
+Pudding reports three battery levels (including the charging case); GA2 reports only the left and right earbuds:
 
-- 查询：`00 1D 1A 00` 或 `00 1D 1A 01 01 02`
-- 回包：`00 1D 1B ...`
-- 类型 1 = 左耳，类型 2 = 右耳，类型 3 = 充电盒
-- 单次回包缺少某组件时保留最近一次有效值
+- Query: `00 1D 1A 00` or `00 1D 1A 01 01 02`
+- Reply: `00 1D 1B ...`
+- Type 1 = left earbud, type 2 = right earbud, type 3 = charging case
+- When a single reply omits a component, the last valid value is kept
 
-### 增益控制
+### Gain Control
 
-| 命令 | 帧 |
+| Command | Frame |
 |---|---|
-| 查询 | `00 1D 1E 01` |
-| 设置 | `00 1D 1E 02 <level>` |
+| Query | `00 1D 1E 01` |
+| Set | `00 1D 1E 02 <level>` |
 
-level: 0x00 = 低, 0x01 = 中, 0x02 = 高
+level: 0x00 = low, 0x01 = medium, 0x02 = high
 
-### 指示灯控制
+### Indicator Light Control
 
-| 命令 | 帧 |
+| Command | Frame |
 |---|---|
-| 查询 | `00 1D 26 01` |
-| 设置 | `00 1D 26 02 <state>` |
+| Query | `00 1D 26 01` |
+| Set | `00 1D 26 02 <state>` |
 
-state: 0x00 = 关, 0x01 = 开
+state: 0x00 = off, 0x01 = on
 
-### AncProfileLib 档案
+### AncProfileLib Profile
 
-布丁在 `AncProfileLib.PROFILES` 中需添加独立条目，SET 映射为 5 档枚举：
+Pudding needs its own entry in `AncProfileLib.PROFILES`, with a 5-level SET mapping:
 
 ```
-UI[关, 降, 透, 抗, 自适应] → dev: [0, 4, 2, 3, 1]
+UI[off, NC, transparency, anti-wind, adaptive] → dev: [0, 4, 2, 3, 1]
 ```
 
-> 注意布丁的 ANC 模式数（5）超过 GA2（4），UI 侧需适配第 5 档「自适应」按钮。
+> Note that Pudding has more ANC modes (5) than GA2 (4), so the UI needs to accommodate a fifth "Adaptive" button.
